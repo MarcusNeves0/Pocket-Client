@@ -1,0 +1,12 @@
+{
+  "name": "pocket-client-cloud",
+  "private": true,
+  "description": "Ponte na Cloudflare entre o Pocket Client do PC e o celular",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}

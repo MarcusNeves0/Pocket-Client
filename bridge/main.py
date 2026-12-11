@@ -10,12 +10,13 @@ import webbrowser
 
 from aiohttp import web
 
-from . import champions
+from . import champions, gameicons
 from .config import VERSION, Config, app_dir, bundled_web_dir
 from .lcu import LcuClient
 from .netutils import local_ip
 from .qr import print_qr
 from .recorder import Recorder
+from .relay import RelayClient
 from .server import create_app
 from .state import BridgeState
 
@@ -31,6 +32,8 @@ def parse_args(argv=None) -> argparse.Namespace:
                    help="grava os eventos da LCU em %%APPDATA%%\\PocketClient\\recordings (Fase 0)")
     p.add_argument("--open", action="store_true", help="abre o painel do PC no navegador (no .exe é o padrão)")
     p.add_argument("--no-open", action="store_true", help="não abre o painel do PC no navegador")
+    p.add_argument("--relay", metavar="URL", help="usa outra ponte na nuvem só nesta execução (ex.: http://127.0.0.1:8787)")
+    p.add_argument("--no-relay", action="store_true", help="não conecta na ponte da nuvem (só QR na rede local)")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
@@ -59,9 +62,16 @@ async def run(args: argparse.Namespace) -> None:
             recorder = Recorder(app_dir() / "recordings")
         source = LcuClient(state, recorder)
 
+    await state.set_game_icons(gameicons.message())
+
+    relay_site = "" if args.no_relay else (args.relay or cfg.effective_relay_url).rstrip("/")
+    relay = RelayClient(state, source, relay_site, cfg.pc_id, cfg.pc_secret) if relay_site else None
+    if not relay:
+        await state.set_relay({"type": "relay", "enabled": False})
+
     url = f"http://{local_ip()}:{cfg.port}/?t={cfg.token}"
     panel_url = f"http://127.0.0.1:{cfg.port}/pc"
-    app = create_app(state, source, cfg.token, bundled_web_dir(), url)
+    app = create_app(state, source, cfg.token, bundled_web_dir(), url, relay, relay_site)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:
@@ -73,9 +83,13 @@ async def run(args: argparse.Namespace) -> None:
         )
 
     print(f"\nPocket Client {VERSION}{' (MOCK)' if args.mock else ''}")
-    print(f"Abra no celular (mesma rede Wi-Fi):\n  {url}\n")
-    if not args.no_qr:
-        print_qr(url)
+    if relay:
+        print(f"No celular, abra {relay_site} e digite o código do painel do PC.")
+        print(f"(Na mesma rede Wi-Fi também dá para usar: {url})\n")
+    else:
+        print(f"Abra no celular (mesma rede Wi-Fi):\n  {url}\n")
+        if not args.no_qr:
+            print_qr(url)
     print(f"Painel do PC (QR code + status): {panel_url}")
     if (args.open or getattr(sys, "frozen", False)) and not args.no_open:
         webbrowser.open(panel_url)  # quem usa o .exe nem precisa olhar o terminal
@@ -84,6 +98,8 @@ async def run(args: argparse.Namespace) -> None:
     print("Se o Windows perguntar sobre o firewall, permita em 'Redes privadas'.\n", flush=True)
 
     tasks = [asyncio.create_task(source.run()), asyncio.create_task(load_champions(state))]
+    if relay:
+        tasks.append(asyncio.create_task(relay.run()))
     try:
         await asyncio.gather(*tasks)
     finally:

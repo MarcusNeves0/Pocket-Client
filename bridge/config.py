@@ -1,16 +1,18 @@
-"""Configuração persistente: token de acesso, porta e caminhos em %APPDATA%."""
+"""Configuração persistente: token, porta, identidade do PC na nuvem e caminhos em %APPDATA%."""
 from __future__ import annotations
 
 import json
 import os
 import secrets
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 APP_NAME = "PocketClient"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 DEFAULT_PORT = 8765
+# Site da ponte na Cloudflare (pasta cloud/). Vazio = só conexão local pelo QR.
+DEFAULT_RELAY_URL = ""
 
 
 def app_dir() -> Path:
@@ -29,8 +31,15 @@ def bundled_web_dir() -> Path:
 
 @dataclass
 class Config:
-    token: str = field(default_factory=lambda: secrets.token_urlsafe(16))
+    token: str = field(default_factory=lambda: secrets.token_urlsafe(16))  # acesso pela rede local
     port: int = DEFAULT_PORT
+    pc_id: str = field(default_factory=lambda: secrets.token_hex(16))  # identifica o PC na nuvem
+    pc_secret: str = field(default_factory=lambda: secrets.token_urlsafe(32))  # prova que é este PC
+    relay_url: str = ""  # sobrescreve DEFAULT_RELAY_URL (ex.: http://127.0.0.1:8787 em testes)
+
+    @property
+    def effective_relay_url(self) -> str:
+        return (self.relay_url or DEFAULT_RELAY_URL).rstrip("/")
 
     @classmethod
     def load(cls) -> "Config":
@@ -39,8 +48,10 @@ class Config:
         if path.exists():
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
-                cfg.token = data.get("token") or cfg.token
-                cfg.port = int(data.get("port") or cfg.port)
+                for f in fields(cls):
+                    value = data.get(f.name)
+                    if value not in (None, ""):
+                        setattr(cfg, f.name, int(value) if f.name == "port" else str(value))
             except (ValueError, OSError):
                 pass
         cfg.save()

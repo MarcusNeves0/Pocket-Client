@@ -1,0 +1,3 @@
+# Arquivos que NÃO vão para o site da Cloudflare (só fazem sentido servidos pelo PC).
+pc.html
+.assetsignore

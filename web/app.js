@@ -25,6 +25,8 @@ const I = {
   trophy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>`,
   alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l10 18H2L12 3zM12 10v4M12 17.5v.5"/></svg>`,
   clock: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  link: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/><path d="M9.5 9.5l2 2 3.5-3.5"/></svg>`,
+  download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>`,
   hex: `<svg class="emblem" viewBox="0 0 100 100" fill="none" stroke="#f0d595" stroke-width="3"><path d="M50 4l40 23v46L50 96 10 73V27z"/><path d="M50 20l26 15v30L50 80 24 65V35z"/><path d="M50 36l12 7v14l-12 7-12-7V43z" fill="#f0d595" fill-opacity=".4"/></svg>`,
   blade: `<svg class="emblem" viewBox="0 0 100 100" fill="none" stroke="#ff8a95" stroke-width="3"><path d="M8 20l42 64 42-64"/><path d="M28 20l22 34 22-34"/><path d="M44 20h12l-6 10z" fill="#ff8a95" fill-opacity=".5"/></svg>`,
 };
@@ -36,14 +38,29 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* modo privado */ } },
 };
 
+// "local": página servida pelo PC (WebSocket direto, token do QR).
+// "cloud": site da Cloudflare (pareamento por código, a nuvem repassa para o PC).
+const MODE = document.querySelector('meta[name="pc-mode"]')?.content === "local" ? "local" : "cloud";
+
 const params = new URLSearchParams(location.search);
 if (params.get("t")) store.set("token", params.get("t"));
 const TOKEN = params.get("t") || store.get("token") || "";
 
+const pairing = {
+  get() { try { return JSON.parse(store.get("pairing") || "null"); } catch { return null; } },
+  set(v) { store.set("pairing", JSON.stringify(v)); },
+  clear() { try { localStorage.removeItem("pairing"); } catch { /* modo privado */ } },
+};
+
 // ---------------------------------------------------------------- estado
 
 const S = {
-  connected: false,
+  connected: false,     // WebSocket aberto (com o PC, ou com a nuvem)
+  bridgeOnline: false,  // no modo nuvem: o Pocket Client do PC está conectado à nuvem
+  paired: MODE === "local" || !!pairing.get(),
+  pairError: "",
+  pairCode: "",
+  pairBusy: false,
   status: { lol: false, valorant: false, summoner: null, iconId: null },
   phase: "None",
   queue: null,        // + receivedAt
@@ -59,27 +76,102 @@ const S = {
 let ws = null;
 let retry = 0;
 
-function connect() {
+let pingTimer = 0;
+
+function socketUrl() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(TOKEN)}`);
-  ws.onopen = () => { retry = 0; setConnected(true); };
-  ws.onmessage = (e) => { try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); } };
-  ws.onclose = () => {
+  if (MODE === "local") return `${proto}://${location.host}/ws?t=${encodeURIComponent(TOKEN)}`;
+  const p = pairing.get();
+  return `${proto}://${location.host}/ws/phone?pc=${encodeURIComponent(p.pcId)}&token=${encodeURIComponent(p.token)}`;
+}
+
+function connect() {
+  if (!S.paired) return;
+  ws = new WebSocket(socketUrl());
+  ws.onopen = () => {
+    retry = 0;
+    setConnected(true);
+    clearInterval(pingTimer);
+    // Mantém a conexão viva (a nuvem responde "pong" sem gastar nada).
+    if (MODE === "cloud") pingTimer = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send("ping"), 25000);
+  };
+  ws.onmessage = (e) => {
+    if (e.data === "pong") return;
+    try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); }
+  };
+  ws.onclose = (e) => {
+    clearInterval(pingTimer);
     setConnected(false);
+    if (e.code === 4401) {  // pareamento apagado (pelo PC) ou inválido: pede código de novo
+      unpair("Este celular foi desconectado do PC. Digite um novo código.");
+      return;
+    }
     setTimeout(connect, Math.min(10000, 500 * 2 ** retry++));
   };
   ws.onerror = () => ws.close();
+}
+
+function unpair(message = "") {
+  pairing.clear();
+  S.paired = false;
+  S.pairError = message;
+  S.bridgeOnline = false;
+  if (ws && ws.readyState <= WebSocket.OPEN) { ws.onclose = null; ws.close(); }
+  setConnected(false);
+}
+
+async function submitCode(raw) {
+  const code = String(raw || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  S.pairCode = code;
+  if (code.length !== 6) { S.pairError = "O código tem 6 letras e números."; render(); return; }
+  S.pairBusy = true; S.pairError = ""; render();
+  try {
+    const resp = await fetch("api/pair", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ code }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      S.pairError = resp.status === 429 ? "Muitas tentativas. Espere alguns minutos."
+        : "Código inválido ou vencido. Confira o código no PC.";
+    } else {
+      pairing.set({ pcId: data.pcId, token: data.token });
+      S.paired = true;
+      location.hash = store.get("lastGame") || "#/inicio";
+      connect();
+    }
+  } catch {
+    S.pairError = "Sem internet. Confira a conexão e tente de novo.";
+  }
+  S.pairBusy = false;
+  render();
 }
 
 function send(msg) {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
+// O PC está alcançável? (local: socket aberto; nuvem: socket aberto E PC conectado à nuvem)
+const pcOnline = () => S.connected && (MODE === "local" || S.bridgeOnline);
+
 function setConnected(on) {
   S.connected = on;
-  document.getElementById("conn").classList.toggle("on", on);
-  document.getElementById("offline").hidden = on;
   render();
+}
+
+function renderConnection() {
+  document.getElementById("conn").classList.toggle("on", pcOnline());
+  const banner = document.getElementById("offline");
+  const text = document.getElementById("offline-text");
+  if (!S.paired) { banner.hidden = true; return; }
+  if (!S.connected) {
+    banner.hidden = false;
+    text.textContent = MODE === "local" ? "Sem conexão com o PC. Tentando de novo…" : "Sem conexão com a internet. Tentando de novo…";
+  } else if (!pcOnline()) {
+    banner.hidden = false;
+    text.textContent = "O Pocket Client está fechado no PC.";
+  } else {
+    banner.hidden = true;
+  }
 }
 
 function onMessage(m) {
@@ -105,7 +197,8 @@ function onMessage(m) {
       S.champions = { names: m.names || {}, aliases: m.aliases || {}, version: m.version };
       break;
     case "valorantStore": S.valorantStore = { ...m, receivedAt: now }; break;
-    case "gameIcons": S.gameIcons = { lol: !!m.lol, valorant: !!m.valorant }; break;
+    case "gameIcons": S.gameIcons = { lol: !!m.lol, valorant: !!m.valorant, images: m.images || {} }; break;
+    case "bridge": S.bridgeOnline = !!m.online; break;
     default: return;
   }
   render();
@@ -164,13 +257,17 @@ let enterTimer = 0;
 function render() {
   const route = currentRoute() || "#/inicio";
   const titles = { "#/inicio": "Pocket Client", "#/lol": "League of Legends", "#/valorant": "Valorant" };
-  document.getElementById("title").textContent = titles[route];
-  document.getElementById("back").hidden = route === "#/inicio";
-  document.body.dataset.theme = route === "#/valorant" ? "valorant" : "lol";
+  document.getElementById("title").textContent = S.paired ? titles[route] : "Pocket Client";
+  document.getElementById("back").hidden = route === "#/inicio" || !S.paired;
+  document.body.dataset.theme = route === "#/valorant" && S.paired ? "valorant" : "lol";
+  renderConnection();
 
   let html;
   let screen = route;
-  if (route === "#/lol") {
+  if (!S.paired) {
+    screen = "pair";
+    html = renderPair();
+  } else if (route === "#/lol") {
     screen += ":" + (S.status.lol ? S.phase : "off");
     html = renderLol();
   } else if (route === "#/valorant") {
@@ -200,12 +297,19 @@ function render() {
 }
 
 // Ícone do jogo instalado no PC (servido pela ponte). Sem ele, fica o emblema genérico.
+function gameIconSrc(game) {
+  if (!S.gameIcons[game]) return null;
+  return S.gameIcons.images?.[game] || (MODE === "local" ? `game-icon/${game}.png` : null);
+}
+
 function gameIcon(game) {
-  return S.gameIcons[game] ? `<img class="logo" src="game-icon/${game}.png" alt="">` : "";
+  const src = gameIconSrc(game);
+  return src ? `<img class="logo" src="${src}" alt="">` : "";
 }
 
 function gameEmblem(game, fallback) {
-  return S.gameIcons[game] ? `<img class="emblem photo" src="game-icon/${game}.png" alt="">` : fallback;
+  const src = gameIconSrc(game);
+  return src ? `<img class="emblem photo" src="${src}" alt="">` : fallback;
 }
 
 function renderHome() {
@@ -241,11 +345,53 @@ function renderHome() {
         <h3>Valorant</h3>
         ${val}
       </button>
-    </div>`;
+    </div>
+    ${renderHomeFooter()}`;
+}
+
+function renderHomeFooter() {
+  if (MODE !== "cloud") return "";
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  let install = "";
+  if (!standalone && installPrompt) {
+    install = `<button class="install" onclick="installApp()">${I.download}<span><b>Instalar o app</b><small>Abre direto da tela inicial, sem navegador</small></span></button>`;
+  } else if (!standalone && ios) {
+    install = `<div class="install">${I.download}<span><b>Instalar no iPhone</b><small>Toque em Compartilhar e depois em "Adicionar à Tela de Início"</small></span></div>`;
+  }
+  return `<footer class="home-foot">
+    ${install}
+    <button class="link" onclick="confirmUnpair()">Desconectar este celular do PC</button>
+  </footer>`;
+}
+
+function confirmUnpair() {
+  if (confirm("Desconectar este celular? Para usar de novo, vai precisar do código do PC.")) unpair();
+}
+
+function renderPair() {
+  const prefill = esc(S.pairCode || params.get("code") || "");
+  return `
+    <section class="pair">
+      <div class="pair-icon">${I.link}</div>
+      <div class="eyebrow">Primeira vez neste celular</div>
+      <h2>Conecte ao seu PC</h2>
+      <p class="muted">Abra o <b>Pocket Client</b> no computador e digite o código que aparece lá.</p>
+      <form id="pair-form" onsubmit="event.preventDefault(); submitCode(this.code.value)">
+        <input name="code" class="code-input" value="${prefill}" maxlength="7" autocomplete="one-time-code"
+               autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABC123"
+               inputmode="text" aria-label="Código de 6 caracteres" ${S.pairBusy ? "disabled" : ""}>
+        <button class="btn-primary" ${S.pairBusy ? "disabled" : ""}>${S.pairBusy ? "Conectando…" : "Conectar"}</button>
+      </form>
+      <p class="pair-error" role="alert">${esc(S.pairError)}</p>
+      <p class="pair-note">Só precisa fazer isso uma vez. Depois o celular conecta sozinho, até pelo 4G.</p>
+    </section>`;
 }
 
 function renderLol() {
-  if (!S.connected) return hero("wifi", "Conectando", "Procurando o PC…", "Confira se o Pocket Client está aberto no computador.", { dots: true });
+  if (!S.connected) return hero("wifi", "Conectando", MODE === "local" ? "Procurando o PC…" : "Conectando…",
+    MODE === "local" ? "Confira se o Pocket Client está aberto no computador." : "Confira a internet do celular.", { dots: true });
+  if (!pcOnline()) return hero("plug", "PC desligado", "Abra o Pocket Client no PC", "Assim que ele abrir, o celular conecta sozinho. Não precisa digitar o código de novo.", { dots: true });
   if (!S.status.lol) return hero("plug", "Aguardando", "Abra o LoL no PC", "Assim que o cliente abrir, a conexão é automática.", { dots: true });
 
   switch (S.phase) {
@@ -359,7 +505,7 @@ let lastReadyResponse = "";
 
 function renderReadyCheck() {
   const rc = S.readyCheck;
-  const active = S.status.lol && S.phase === "ReadyCheck" && rc && rc.state === "InProgress";
+  const active = pcOnline() && S.status.lol && S.phase === "ReadyCheck" && rc && rc.state === "InProgress";
   document.getElementById("ready").hidden = !active;
 
   if (active && !lastReadyActive && navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
@@ -422,6 +568,34 @@ setInterval(tick, 250);
 
 // ---------------------------------------------------------------- início
 
+// ---------------------------------------------------------------- app instalável
+
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; lastHtml = ""; render(); });
+window.addEventListener("appinstalled", () => { installPrompt = null; lastHtml = ""; render(); });
+
+async function installApp() {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice.catch(() => null);
+  installPrompt = null;
+  lastHtml = "";
+  render();
+}
+
+if (MODE === "cloud" && "serviceWorker" in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register("sw.js").catch(() => { /* sem app offline, segue normal */ });
+}
+
+// ---------------------------------------------------------------- início
+
 if (!currentRoute()) location.replace(store.get("lastGame") || "#/inicio");
 render();
 connect();
+
+// Link do QR do painel do PC (…/?code=ABC123): conecta sem digitar nada.
+if (MODE === "cloud" && params.get("code")) {
+  const code = params.get("code");
+  history.replaceState(null, "", location.pathname + location.hash);
+  if (!S.paired) submitCode(code);
+}

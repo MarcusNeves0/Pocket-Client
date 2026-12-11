@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import base64
 import io
 import os
 from pathlib import Path
@@ -67,3 +68,25 @@ def icon_png(game: str) -> bytes | None:
 def available() -> dict:
     return {"type": "gameIcons",
             **{game: bool(find_icon(game) or fallback_icon(game)) for game in PRODUCTS}}
+
+
+def message(size: int = 128) -> dict:
+    """Mensagem gameIcons com as imagens embutidas (data URL), para funcionar também pela
+    nuvem, que não alcança o PC. Reduzidas para não pesar no WebSocket."""
+    msg = available()
+    images = {}
+    for game in PRODUCTS:
+        png = icon_png(game)
+        if not png:
+            continue
+        try:
+            with Image.open(io.BytesIO(png)) as im:
+                im = im.convert("RGBA")
+                im.thumbnail((size, size), Image.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, "PNG", optimize=True)
+            images[game] = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
+        except (OSError, ValueError):
+            continue
+    msg["images"] = images
+    return msg

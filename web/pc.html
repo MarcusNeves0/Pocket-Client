@@ -6,46 +6,153 @@
   <title>Pocket Client: conectar o celular</title>
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <style>
+    .pcx { max-width: 920px; min-height: 100vh; margin: 0 auto; padding: 2.5rem 1.5rem; display: grid; align-content: center; gap: 1.6rem; }
+    .pcx h1 { margin: .35rem 0 0; font-size: 2rem; font-weight: 900; }
+    .pcx .lead { margin: .4rem 0 0; color: var(--text-2); }
+    .pcx .stats { display: flex; flex-wrap: wrap; gap: .5rem; }
+    .code-card {
+      display: grid; grid-template-columns: 1fr auto; gap: 1.6rem; align-items: center;
+      padding: 1.8rem; border-radius: 26px; border: 1px solid rgba(200, 170, 110, .35);
+      background: radial-gradient(80% 120% at 0% 0%, rgba(200, 170, 110, .18), transparent 60%), linear-gradient(140deg, #13213a, #0a101b);
+    }
+    .code-big {
+      font: 900 4.2rem/1 ui-monospace, Consolas, monospace; letter-spacing: .14em; margin: .5rem 0 .6rem;
+      background: linear-gradient(180deg, #fff6df, var(--gold)); -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .code-steps { margin: 0; padding-left: 1.2rem; color: var(--text-2); line-height: 1.75; }
+    .code-steps b { color: var(--text); }
+    .code-meta { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; margin-top: 1rem; color: var(--muted); font-size: .88rem; }
+    .qr-small { background: #fff; padding: 10px; border-radius: 18px; box-shadow: 0 16px 40px rgba(0, 0, 0, .45); text-align: center; }
+    .qr-small img, .qr-small svg { display: block; width: 168px; height: 168px; }
+    .qr-small span { display: block; color: #445; font-size: .72rem; font-weight: 700; margin-top: 4px; }
+    .btn-ghost { padding: .5rem .9rem; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .14); color: var(--text-2); font-size: .85rem; }
+    .btn-ghost:hover { color: var(--text); border-color: var(--gold); }
+    .btn-danger { color: #ff8a95; border-color: rgba(232, 64, 87, .35); }
+    details { border-radius: 18px; background: var(--panel); border: 1px solid var(--line); padding: 1rem 1.2rem; }
+    summary { cursor: pointer; font-weight: 700; color: var(--text-2); }
+    .local { display: grid; grid-template-columns: auto 1fr; gap: 1.2rem; align-items: center; margin-top: 1rem; }
+    .pcx .url { font-family: ui-monospace, Consolas, monospace; font-size: .8rem; color: var(--muted); word-break: break-all; }
+    .offline-card { padding: 1.4rem; border-radius: 22px; background: rgba(232, 64, 87, .08); border: 1px solid rgba(232, 64, 87, .3); color: #ffb3bf; }
+    [hidden] { display: none !important; }
+    @media (max-width: 680px) { .code-card, .local { grid-template-columns: 1fr; justify-items: center; text-align: center; } .code-meta { justify-content: center; } }
+  </style>
 </head>
 <body data-theme="lol">
-  <!-- Modelo preenchido pela ponte (server.py): o QR e a URL entram no lugar dos marcadores. -->
-  <main class="pc">
-    <div class="pc-qr">{{QR}}</div>
-    <div>
+  <!-- Modelo preenchido pela ponte (server.py): o QR local, a URL e o token entram nos marcadores. -->
+  <main class="pcx">
+    <header>
       <div class="eyebrow">Pocket Client</div>
       <h1>Conecte o celular</h1>
-      <ol>
-        <li>Deixe o celular no <b>mesmo Wi-Fi</b> deste PC.</li>
-        <li>Aponte a câmera para o QR code e abra o link.</li>
-        <li>No celular, use "Adicionar à tela inicial" para abrir mais rápido depois.</li>
-      </ol>
-      <div class="stats">
-        <span id="lol" class="chip"><i></i>LoL: procurando…</span>
-        <span id="phones" class="chip"><i></i>Nenhum celular conectado</span>
-      </div>
-      <p class="url">{{URL}}</p>
-      <p class="muted" style="font-size:.85rem">Deixe a janela preta do Pocket Client aberta. Pode fechar esta aba.</p>
+      <p class="lead">Deixe a janela preta do Pocket Client aberta. Pode fechar esta aba quando quiser.</p>
+    </header>
+
+    <div class="stats">
+      <span id="cloud" class="chip" hidden><i></i>Nuvem: conectando…</span>
+      <span id="lol" class="chip"><i></i>LoL: procurando…</span>
+      <span id="phones" class="chip"><i></i>Nenhum celular conectado</span>
     </div>
+
+    <!-- Pela nuvem (padrão quando a ponte da Cloudflare está configurada) -->
+    <section id="cloud-card" class="code-card" hidden>
+      <div>
+        <div class="eyebrow">Seu código</div>
+        <div id="code" class="code-big">······</div>
+        <ol class="code-steps">
+          <li>No celular, abra <b id="site">o site</b></li>
+          <li>Digite o código acima (ou aponte a câmera para o QR)</li>
+          <li>Pronto: das próximas vezes o celular conecta sozinho, até no 4G</li>
+        </ol>
+        <div class="code-meta">
+          <span id="expires">—</span>
+          <button id="new-code" class="btn-ghost">Gerar outro código</button>
+          <button id="revoke" class="btn-ghost btn-danger">Desconectar todos os celulares</button>
+        </div>
+      </div>
+      <div class="qr-small"><img id="pair-qr" alt="QR code do código"><span>Aponte a câmera</span></div>
+    </section>
+    <section id="cloud-offline" class="offline-card" hidden>
+      <b>Sem conexão com a nuvem.</b> <span id="cloud-error"></span>
+      Use a conexão pela rede local abaixo enquanto isso.
+    </section>
+
+    <!-- Pela rede local (QR com o endereço do PC) -->
+    <details id="local-box">
+      <summary>Conexão pela rede local (mesmo Wi-Fi, sem internet)</summary>
+      <div class="local">
+        <div class="qr-small">{{QR}}<span>Mesmo Wi-Fi</span></div>
+        <div>
+          <p class="muted" style="margin:0 0 .6rem">Funciona sem internet, mas só no mesmo Wi-Fi deste PC.
+            Se o Windows perguntar sobre o firewall, permita em "Redes privadas".</p>
+          <p class="url">{{URL}}</p>
+        </div>
+      </div>
+    </details>
   </main>
+
   <script>
     "use strict";
     const TOKEN = "{{TOKEN}}";
-    const lol = document.getElementById("lol");
-    const phones = document.getElementById("phones");
-    function chip(el, ok, text) { el.className = "chip" + (ok ? " ok" : ""); el.innerHTML = "<i></i>" + text; }
+    const $ = (id) => document.getElementById(id);
+    let relay = { enabled: false };
+    let localPhones = 0;
+
+    function chip(el, ok, text) {
+      el.className = "chip" + (ok === true ? " ok" : ok === "warn" ? " warn" : "");
+      el.replaceChildren(document.createElement("i"), document.createTextNode(text));
+    }
+
+    function renderRelay() {
+      const on = relay.enabled;
+      $("cloud").hidden = !on;
+      $("cloud-card").hidden = !(on && relay.online && relay.code);
+      $("cloud-offline").hidden = !(on && !relay.online);
+      $("local-box").open = !on || !relay.online;
+      if (on) {
+        chip($("cloud"), relay.online ? true : "warn", relay.online ? "Nuvem conectada" : "Nuvem: sem conexão");
+        $("cloud-error").textContent = relay.error || "";
+        $("site").textContent = (relay.site || "").replace(/^https?:\/\//, "");
+        if (relay.code && $("code").textContent !== relay.code) {
+          $("code").textContent = relay.code;
+          $("pair-qr").src = "/pc/pair-qr.svg?c=" + relay.code;
+        }
+      }
+      const total = localPhones + (relay.phones || 0);
+      chip($("phones"), total > 0, total === 0 ? "Nenhum celular conectado" : total === 1 ? "1 celular conectado" : total + " celulares conectados");
+    }
+
+    setInterval(() => {
+      if (!relay.code) return;
+      const left = Math.max(0, Math.round(relay.expiresAt - Date.now() / 1000));
+      $("expires").textContent = left > 0 ? `Vale por ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")} · troca sozinho` : "Gerando um novo código…";
+    }, 500);
+
+    async function action(path, confirmText) {
+      if (confirmText && !confirm(confirmText)) return;
+      await fetch(path, { method: "POST", headers: { "X-Token": TOKEN } }).catch(() => null);
+    }
+    $("new-code").onclick = () => action("/pc/new-code");
+    $("revoke").onclick = () => action("/pc/revoke", "Desconectar todos os celulares pareados? Eles vão precisar de um código novo.");
+
     function connect() {
       const ws = new WebSocket(`ws://${location.host}/ws?pc=1&t=${encodeURIComponent(TOKEN)}`);
       ws.onmessage = (e) => {
         const m = JSON.parse(e.data);
         if (m.type === "status") {
-          chip(lol, m.lol, m.lol ? "LoL conectado" + (m.summoner ? " · " + m.summoner.replace(/[<>&]/g, "") : "") : "LoL fechado");
+          chip($("lol"), m.lol, m.lol ? "LoL conectado" + (m.summoner ? " · " + m.summoner : "") : "LoL fechado");
         } else if (m.type === "clients") {
-          chip(phones, m.count > 0, m.count === 0 ? "Nenhum celular conectado"
-            : m.count === 1 ? "1 celular conectado" : m.count + " celulares conectados");
+          localPhones = m.count; renderRelay();
+        } else if (m.type === "relay") {
+          relay = m; renderRelay();
         }
       };
-      ws.onclose = () => { chip(lol, false, "Pocket Client fechado"); chip(phones, false, "—"); setTimeout(connect, 2000); };
+      ws.onclose = () => {
+        chip($("lol"), false, "Pocket Client fechado");
+        relay = { enabled: false }; localPhones = 0; renderRelay();
+        setTimeout(connect, 2000);
+      };
     }
+    renderRelay();
     connect();
   </script>
 </body>

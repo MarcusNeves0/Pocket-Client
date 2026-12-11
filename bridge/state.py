@@ -125,6 +125,8 @@ class BridgeState:
         self.champ_select: Message | None = None
         self.champions: Message | None = None
         self.valorant_store: Message | None = None
+        self.game_icons: Message | None = None
+        self.relay: Message | None = None  # só para o painel do PC (não vai para a nuvem)
         self._listeners: set[Listener] = set()
 
     # -- inscrição -------------------------------------------------------
@@ -146,7 +148,8 @@ class BridgeState:
 
     def snapshot(self) -> list[Message]:
         msgs: list[Message] = [self.status_message(), {"type": "phase", "phase": self.phase}]
-        for m in (self.champions, self.queue, self.ready_check, self.champ_select, self.valorant_store):
+        for m in (self.champions, self.game_icons, self.queue, self.ready_check, self.champ_select,
+                  self.valorant_store, self.relay):
             if m:
                 msgs.append(m)
         return msgs
@@ -165,6 +168,14 @@ class BridgeState:
 
     async def set_champions(self, msg: Message) -> None:
         self.champions = msg
+        await self._emit(msg)
+
+    async def set_game_icons(self, msg: Message) -> None:
+        self.game_icons = msg
+        await self._emit(msg)
+
+    async def set_relay(self, msg: Message) -> None:
+        self.relay = msg
         await self._emit(msg)
 
     async def set_valorant_store(self, msg: Message | None) -> None:

@@ -7,3 +7,7 @@ dist/
 *.spec
 # gravações reais da LCU (podem ter nome de invocador)
 scripts/recordings/
+# Cloudflare
+cloud/node_modules/
+cloud/.wrangler/
+cloud/.dev.vars
