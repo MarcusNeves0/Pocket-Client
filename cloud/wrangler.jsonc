@@ -4,11 +4,13 @@
   "name": "pocket-client",
   "main": "src/index.js",
   "compatibility_date": "2025-10-01",
+  // build.mjs junta ../web (site do celular) + downloads/ (o .exe do PC) em ./public.
+  "build": { "command": "node build.mjs", "watch_dir": ["../web", "downloads"] },
   "assets": {
-    "directory": "../web",
+    "directory": "./public",
     "binding": "ASSETS",
-    // A API e os WebSockets passam pelo Worker; o resto são os arquivos do site.
-    "run_worker_first": ["/api/*", "/ws/*"]
+    // A API, os WebSockets e o download passam pelo Worker; o resto são os arquivos do site.
+    "run_worker_first": ["/api/*", "/ws/*", "/download", "/download/*"]
   },
   "durable_objects": {
     "bindings": [

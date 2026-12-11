@@ -385,6 +385,8 @@ function renderPair() {
       </form>
       <p class="pair-error" role="alert">${esc(S.pairError)}</p>
       <p class="pair-note">Só precisa fazer isso uma vez. Depois o celular conecta sozinho, até pelo 4G.</p>
+      <p class="pair-download">Ainda não tem o programa no PC? No computador, abra
+        <b>${esc(location.host)}/download</b></p>
     </section>`;
 }
 

@@ -36,4 +36,5 @@ REM Atalho para testar sem o LoL aberto.
 
 echo.
 echo Pronto: dist\PocketClient.exe
+echo Para publicar no site (/download): copie para cloud\downloads\ e faca o push.
 endlocal

@@ -73,9 +73,21 @@ export default {
       return room(env, pcId).fetch(request);
     }
 
+    if (url.pathname === "/download" || url.pathname.startsWith("/download/")) return download(url, env);
+
     return new Response("Não encontrado", { status: 404 });
   },
 };
+
+// O programa do PC: /download baixa direto, com o nome certo.
+async function download(url, env) {
+  const asset = await env.ASSETS.fetch(new URL("/download/PocketClient.exe", url));
+  if (!asset.ok) return new Response("Download indisponível no momento", { status: 404 });
+  const headers = new Headers(asset.headers);
+  headers.set("content-type", "application/vnd.microsoft.portable-executable");
+  headers.set("content-disposition", 'attachment; filename="PocketClient.exe"');
+  return new Response(asset.body, { status: 200, headers });
+}
 
 async function pair(request, env) {
   let body;

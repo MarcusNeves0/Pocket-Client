@@ -7,11 +7,15 @@ O plano completo está em [plano-app-fila-lol.md](plano-app-fila-lol.md).
 
 **Site do celular:** https://pocket-client.marcusneves0.workers.dev
 
+**⬇ Baixar o programa do PC (Windows):** https://pocket-client.marcusneves0.workers.dev/download
+
 ---
 
 ## Como usar (sem linha de comando)
 
-Você recebe uma pasta com 3 arquivos:
+**Baixe o `PocketClient.exe`** em https://pocket-client.marcusneves0.workers.dev/download (é só
+ele; pode deixar em qualquer pasta). Quem gera pelo código (`scripts\build.bat`) recebe a pasta
+completa:
 
 | Arquivo | Para quê |
 |---|---|
@@ -100,7 +104,11 @@ O site do celular e a ponte PC ↔ celular rodam num Worker da Cloudflare com do
 pareamento de 6 caracteres, 10 min, uso único, com limite de tentativas por IP). O site é a própria
 pasta `web/` (o que não deve ir para lá fica em `web/.assetsignore`).
 
-- **Publicação:** automática a cada push na `main` (Workers Builds, diretório raiz `cloud`).
+- **Publicação:** automática a cada push na `main` (Workers Builds, diretório raiz `cloud`). Antes do
+  deploy, `cloud/build.mjs` monta `cloud/public` com a pasta `web/` + o download do PC.
+- **Download do PC:** `/download` entrega `cloud/downloads/PocketClient.exe`. Ele fica fora de `web/`
+  porque o próprio `.exe` embute a pasta `web/`. **Para publicar uma versão nova:** rode
+  `scripts\build.bat`, copie `dist\PocketClient.exe` para `cloud\downloads\` e faça o push.
 - **Testar localmente:** `cd cloud`, `npm install`, `npx wrangler dev --port 8787` e, em outro terminal,
   `.venv\Scripts\python -m bridge --mock --relay http://127.0.0.1:8787`. Abra `http://127.0.0.1:8787`.
 - **Endereço:** `DEFAULT_RELAY_URL` em `bridge/config.py` (cada PC pode sobrescrever com `relay_url`
@@ -135,7 +143,7 @@ bridge/         ponte Python (python -m bridge)
   champions.py  nomes dos campeões (Data Dragon) com cache
   config.py     token, porta, %APPDATA%\PocketClient
 web/            interface do celular (HTML/CSS/JS puro, sem build) = site da Cloudflare
-cloud/          Worker da Cloudflare (ponte PC <-> celular, pareamento)
+cloud/          Worker da Cloudflare (ponte PC <-> celular, pareamento, download do .exe)
 mock/           simulador da LCU + fixtures
 scripts/        build.bat, explore_lcu.py, make_icon.py
 tests/          testes de state.py
