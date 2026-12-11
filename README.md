@@ -22,7 +22,8 @@ Você recebe uma pasta com 3 arquivos:
    - Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
      Isso acontece porque o programa não tem assinatura digital paga.
    - Se o Windows perguntar sobre o firewall, marque **Redes privadas** e clique em **Permitir**.
-3. Abre uma janela preta (deixe aberta) e uma **imagem com o QR code**.
+3. Abre uma janela preta (deixe aberta) e uma **página no navegador com o QR code**.
+   Ela também mostra se o LoL foi encontrado e quantos celulares estão conectados.
 4. **No celular** (no mesmo Wi-Fi do PC), aponte a câmera para o QR e abra o link.
 5. Pronto. Quando a partida for encontrada, aparece o botão **ACEITAR** no celular.
 
@@ -79,7 +80,9 @@ python -m venv .venv
 | `scripts\build.bat` | Gera `dist\` com o `.exe` e os dois `.bat` |
 | `.venv\Scripts\python scripts\explore_lcu.py --all` | Loga **todos** os eventos da LCU, não só os usados |
 
-Outras opções da ponte: `--port N`, `--no-qr`, `--no-open`, `-v`.
+Outras opções da ponte: `--port N`, `--no-qr`, `--open`/`--no-open` (painel do PC no navegador), `-v`.
+
+O painel do PC fica em `http://127.0.0.1:8765/pc` e só responde para o próprio PC.
 
 ### Status
 

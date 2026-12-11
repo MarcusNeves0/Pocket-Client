@@ -4,9 +4,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import logging
-import os
 import sys
 import traceback
+import webbrowser
 
 from aiohttp import web
 
@@ -14,7 +14,7 @@ from . import champions
 from .config import VERSION, Config, app_dir, bundled_web_dir
 from .lcu import LcuClient
 from .netutils import local_ip
-from .qr import print_qr, save_qr_png
+from .qr import print_qr
 from .recorder import Recorder
 from .server import create_app
 from .state import BridgeState
@@ -29,7 +29,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     p.add_argument("--no-qr", action="store_true", help="não imprime o QR code no terminal")
     p.add_argument("--record", action="store_true",
                    help="grava os eventos da LCU em %%APPDATA%%\\PocketClient\\recordings (Fase 0)")
-    p.add_argument("--no-open", action="store_true", help="não abre a imagem do QR (no .exe ela abre sozinha)")
+    p.add_argument("--open", action="store_true", help="abre o painel do PC no navegador (no .exe é o padrão)")
+    p.add_argument("--no-open", action="store_true", help="não abre o painel do PC no navegador")
     p.add_argument("-v", "--verbose", action="store_true")
     return p.parse_args(argv)
 
@@ -58,7 +59,9 @@ async def run(args: argparse.Namespace) -> None:
             recorder = Recorder(app_dir() / "recordings")
         source = LcuClient(state, recorder)
 
-    app = create_app(state, source, cfg.token, bundled_web_dir())
+    url = f"http://{local_ip()}:{cfg.port}/?t={cfg.token}"
+    panel_url = f"http://127.0.0.1:{cfg.port}/pc"
+    app = create_app(state, source, cfg.token, bundled_web_dir(), url)
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     try:
@@ -69,19 +72,13 @@ async def run(args: argparse.Namespace) -> None:
             f"A porta {cfg.port} já está em uso. O Pocket Client já está aberto em outra janela?"
         )
 
-    url = f"http://{local_ip()}:{cfg.port}/?t={cfg.token}"
     print(f"\nPocket Client {VERSION}{' (MOCK)' if args.mock else ''}")
     print(f"Abra no celular (mesma rede Wi-Fi):\n  {url}\n")
     if not args.no_qr:
         print_qr(url)
-    png = save_qr_png(url, app_dir() / "qr.png")
-    if png:
-        print(f"QR também salvo em: {png}")
-        if getattr(sys, "frozen", False) and not args.no_open:
-            try:
-                os.startfile(png)  # quem usa o .exe nem precisa olhar o terminal
-            except OSError:
-                pass
+    print(f"Painel do PC (QR code + status): {panel_url}")
+    if (args.open or getattr(sys, "frozen", False)) and not args.no_open:
+        webbrowser.open(panel_url)  # quem usa o .exe nem precisa olhar o terminal
     if recorder:
         print(f"Gravando os eventos do LoL em: {recorder.folder}")
     print("Se o Windows perguntar sobre o firewall, permita em 'Redes privadas'.\n", flush=True)

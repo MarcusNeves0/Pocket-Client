@@ -1,12 +1,18 @@
-"""Servidor aiohttp: interface estática + WebSocket do celular, protegidos por token."""
+"""Servidor aiohttp: interface estática + WebSocket do celular, protegidos por token.
+
+/pc é o painel do próprio PC (QR code + status). Só responde para 127.0.0.1.
+"""
 from __future__ import annotations
 
 import hmac
+import html
 import json
 import logging
 from pathlib import Path
 from typing import Protocol
 
+import qrcode
+import qrcode.image.svg
 from aiohttp import WSMsgType, web
 
 from .state import BridgeState, Message
@@ -14,6 +20,7 @@ from .state import BridgeState, Message
 log = logging.getLogger(__name__)
 
 COOKIE = "pc_token"
+LOCAL_ADDRESSES = {"127.0.0.1", "::1"}
 
 
 class LolActions(Protocol):
@@ -23,12 +30,19 @@ class LolActions(Protocol):
 
 DENIED_HTML = """<!doctype html><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<body style="background:#0b0f17;color:#e6e9ef;font-family:sans-serif;padding:2rem;text-align:center">
-<h2>Acesso negado</h2><p>Escaneie o QR code mostrado na janela da ponte no PC.</p></body>"""
+<body style="background:#070b12;color:#e6e9ef;font-family:system-ui,sans-serif;padding:2rem;text-align:center">
+<h2>Acesso negado</h2><p>Escaneie o QR code mostrado no PC.</p></body>"""
 
 
-def create_app(state: BridgeState, lol: LolActions, token: str, web_dir: Path) -> web.Application:
-    clients: set[web.WebSocketResponse] = set()
+def qr_svg(url: str) -> str:
+    img = qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, border=2)
+    return img.to_string(encoding="unicode")
+
+
+def create_app(state: BridgeState, lol: LolActions, token: str, web_dir: Path,
+               phone_url: str) -> web.Application:
+    phones: set[web.WebSocketResponse] = set()
+    panels: set[web.WebSocketResponse] = set()  # painel do PC (não conta como celular)
 
     def authorized(request: web.Request) -> bool:
         given = request.query.get("t") or request.cookies.get(COOKIE) or ""
@@ -42,25 +56,39 @@ def create_app(state: BridgeState, lol: LolActions, token: str, web_dir: Path) -
         resp.set_cookie(COOKIE, token, max_age=10 * 365 * 24 * 3600, httponly=True, samesite="Strict")
         return resp
 
-    async def broadcast(msg: Message) -> None:
+    async def pc_panel(request: web.Request) -> web.StreamResponse:
+        if request.remote not in LOCAL_ADDRESSES:
+            raise web.HTTPForbidden()
+        page = (web_dir / "pc.html").read_text(encoding="utf-8")
+        page = (page.replace("{{QR}}", qr_svg(phone_url))
+                    .replace("{{URL}}", html.escape(phone_url))
+                    .replace("{{TOKEN}}", html.escape(token)))
+        return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-store"})
+
+    async def send_all(msg: Message) -> None:
         data = json.dumps(msg)
-        for ws in list(clients):
+        for ws in list(phones | panels):
             try:
                 await ws.send_str(data)
             except ConnectionError:
-                clients.discard(ws)
+                phones.discard(ws)
+                panels.discard(ws)
 
-    state.subscribe(broadcast)
+    state.subscribe(send_all)
 
     async def websocket(request: web.Request) -> web.StreamResponse:
         if not authorized(request):
             raise web.HTTPForbidden()
+        is_panel = request.query.get("pc") == "1" and request.remote in LOCAL_ADDRESSES
+        group = panels if is_panel else phones
         ws = web.WebSocketResponse(heartbeat=20)
         await ws.prepare(request)
         for msg in state.snapshot():
             await ws.send_json(msg)
-        clients.add(ws)
-        log.info("Celular conectado (%s)", request.remote)
+        group.add(ws)
+        if not is_panel:
+            log.info("Celular conectado (%s)", request.remote)
+        await send_all({"type": "clients", "count": len(phones)})
         try:
             async for raw in ws:
                 if raw.type != WSMsgType.TEXT:
@@ -80,13 +108,23 @@ def create_app(state: BridgeState, lol: LolActions, token: str, web_dir: Path) -
                 elif kind == "ping":
                     await ws.send_json({"type": "pong"})
         finally:
-            clients.discard(ws)
-            log.info("Celular desconectado (%s)", request.remote)
+            group.discard(ws)
+            if not is_panel:
+                log.info("Celular desconectado (%s)", request.remote)
+            await send_all({"type": "clients", "count": len(phones)})
         return ws
 
-    app = web.Application()
+    @web.middleware
+    async def no_cache(request: web.Request, handler):
+        # A interface muda com as atualizações: o celular sempre confere se há versão nova.
+        resp = await handler(request)
+        resp.headers.setdefault("Cache-Control", "no-cache")
+        return resp
+
+    app = web.Application(middlewares=[no_cache])
     app.router.add_get("/", index)
     app.router.add_get("/index.html", index)
+    app.router.add_get("/pc", pc_panel)
     app.router.add_get("/ws", websocket)
     app.router.add_static("/", web_dir, show_index=False)
     return app

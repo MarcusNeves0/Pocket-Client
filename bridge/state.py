@@ -118,6 +118,7 @@ class BridgeState:
         self.lol = False
         self.valorant = False
         self.summoner: str | None = None
+        self.summoner_icon: int | None = None
         self.phase = "None"
         self.queue: Message | None = None
         self.ready_check: Message | None = None
@@ -140,7 +141,8 @@ class BridgeState:
 
     # -- snapshot --------------------------------------------------------
     def status_message(self) -> Message:
-        return {"type": "status", "lol": self.lol, "valorant": self.valorant, "summoner": self.summoner}
+        return {"type": "status", "lol": self.lol, "valorant": self.valorant,
+                "summoner": self.summoner, "iconId": self.summoner_icon}
 
     def snapshot(self) -> list[Message]:
         msgs: list[Message] = [self.status_message(), {"type": "phase", "phase": self.phase}]
@@ -155,7 +157,7 @@ class BridgeState:
             return
         self.lol = connected
         if not connected:
-            self.summoner = None
+            self.summoner = self.summoner_icon = None
             self.queue = self.ready_check = self.champ_select = None
             self.phase = "None"
             await self._emit({"type": "phase", "phase": self.phase})
@@ -193,4 +195,5 @@ class BridgeState:
             await self._emit(self.champ_select)
         elif uri == URI_SUMMONER:
             self.summoner = convert_summoner(data)
+            self.summoner_icon = (data or {}).get("profileIconId")
             await self._emit(self.status_message())

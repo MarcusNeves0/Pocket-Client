@@ -3,9 +3,31 @@
 
 const CDRAGON_ICON = (id) =>
   `https://raw.communitydragon.org/latest/plugins/rcp-be-lol-game-data/global/default/v1/champion-icons/${id}.png`;
+const DDRAGON = "https://ddragon.leagueoflegends.com/cdn";
 
 const POSITIONS = { top: "Topo", jungle: "Selva", middle: "Meio", bottom: "Atirador", utility: "Suporte" };
 const CS_PHASES = { PLANNING: "Planejamento", BAN_PICK: "Bans e picks", FINALIZATION: "Finalização", GAME_STARTING: "Iniciando" };
+const QUEUE_RING = 2 * Math.PI * 120;
+const READY_RING = 2 * Math.PI * 118;
+const READY_SECONDS = 12;
+
+// ---------------------------------------------------------------- ícones (SVG inline)
+
+const I = {
+  chevron: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>`,
+  user: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>`,
+  x: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>`,
+  plug: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v5M15 2v5M6 7h12v4a6 6 0 0 1-12 0V7zM12 17v5"/></svg>`,
+  wifi: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1" fill="currentColor"/></svg>`,
+  swords: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2M9.5 6.5L13 3h3v3l-3.5 3.5M5 14l-2 2 2 2 2-2"/></svg>`,
+  moon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>`,
+  trophy: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0V4zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4"/></svg>`,
+  alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3l10 18H2L12 3zM12 10v4M12 17.5v.5"/></svg>`,
+  clock: `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`,
+  hex: `<svg class="emblem" viewBox="0 0 100 100" fill="none" stroke="#f0d595" stroke-width="3"><path d="M50 4l40 23v46L50 96 10 73V27z"/><path d="M50 20l26 15v30L50 80 24 65V35z"/><path d="M50 36l12 7v14l-12 7-12-7V43z" fill="#f0d595" fill-opacity=".4"/></svg>`,
+  blade: `<svg class="emblem" viewBox="0 0 100 100" fill="none" stroke="#ff8a95" stroke-width="3"><path d="M8 20l42 64 42-64"/><path d="M28 20l22 34 22-34"/><path d="M44 20h12l-6 10z" fill="#ff8a95" fill-opacity=".5"/></svg>`,
+};
 
 // ---------------------------------------------------------------- armazenamento
 
@@ -22,12 +44,12 @@ const TOKEN = params.get("t") || store.get("token") || "";
 
 const S = {
   connected: false,
-  status: { lol: false, valorant: false, summoner: null },
+  status: { lol: false, valorant: false, summoner: null, iconId: null },
   phase: "None",
   queue: null,        // + receivedAt
   readyCheck: null,   // + receivedAt
-  champSelect: null,  // + receivedAt
-  champions: {},
+  champSelect: null,  // + receivedAt, totalMs
+  champions: { names: {}, aliases: {}, version: null },
   valorantStore: null, // + receivedAt
 };
 
@@ -43,8 +65,7 @@ function connect() {
   ws.onmessage = (e) => { try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); } };
   ws.onclose = () => {
     setConnected(false);
-    const delay = Math.min(10000, 500 * 2 ** retry++);
-    setTimeout(connect, delay);
+    setTimeout(connect, Math.min(10000, 500 * 2 ** retry++));
   };
   ws.onerror = () => ws.close();
 }
@@ -55,9 +76,9 @@ function send(msg) {
 
 function setConnected(on) {
   S.connected = on;
-  const el = document.getElementById("conn");
-  el.className = "conn " + (on ? "on" : "off");
+  document.getElementById("conn").classList.toggle("on", on);
   document.getElementById("offline").hidden = on;
+  render();
 }
 
 function onMessage(m) {
@@ -72,10 +93,17 @@ function onMessage(m) {
       break;
     case "queue": S.queue = { ...m, receivedAt: now }; break;
     case "readyCheck": S.readyCheck = { ...m, receivedAt: now }; break;
-    case "champSelect": S.champSelect = { ...m, receivedAt: now }; break;
-    case "champions": S.champions = m.names || {}; break;
+    case "champSelect": {
+      // Duração total da fase atual = maior tempo restante visto nela (para a barra).
+      const prev = S.champSelect;
+      const totalMs = prev && prev.phase === m.phase ? Math.max(prev.totalMs, m.timeLeftMs) : m.timeLeftMs;
+      S.champSelect = { ...m, receivedAt: now, totalMs };
+      break;
+    }
+    case "champions":
+      S.champions = { names: m.names || {}, aliases: m.aliases || {}, version: m.version };
+      break;
     case "valorantStore": S.valorantStore = { ...m, receivedAt: now }; break;
-    case "pong": return;
     default: return;
   }
   render();
@@ -84,10 +112,7 @@ function onMessage(m) {
 // ---------------------------------------------------------------- rotas
 
 const ROUTES = ["#/inicio", "#/lol", "#/valorant"];
-
-function currentRoute() {
-  return ROUTES.includes(location.hash) ? location.hash : null;
-}
+const currentRoute = () => (ROUTES.includes(location.hash) ? location.hash : null);
 
 window.addEventListener("hashchange", () => {
   const r = currentRoute();
@@ -105,147 +130,216 @@ const pad = (n) => String(n).padStart(2, "0");
 const mmss = (s) => `${pad(Math.floor(s / 60))}:${pad(Math.floor(s % 60))}`;
 const hhmmss = (s) => `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(Math.floor(s % 60))}`;
 const elapsed = (obj) => (Date.now() - obj.receivedAt) / 1000;
-const champName = (id) => S.champions[String(id)] || `#${id}`;
+const champName = (id) => S.champions.names[String(id)] || `Campeão ${id}`;
 
-function champImg(id, cls = "") {
-  if (!id) return `<span class="empty"></span>`;
-  return `<img class="${cls}" src="${CDRAGON_ICON(id)}" alt="${esc(champName(id))}" loading="lazy">`;
+function champArt(id) {
+  const alias = S.champions.aliases[String(id)];
+  return alias ? `${DDRAGON}/img/champion/centered/${alias}_0.jpg` : CDRAGON_ICON(id);
+}
+
+function profileIcon() {
+  const { iconId } = S.status;
+  if (!iconId || !S.champions.version) return null;
+  return `${DDRAGON}/${S.champions.version}/img/profileicon/${iconId}.png`;
+}
+
+function hero(icon, eyebrow, title, sub, { dots = false } = {}) {
+  return `<section class="hero">
+    <div class="icon">${I[icon]}</div>
+    <div class="eyebrow">${eyebrow}</div>
+    <h2>${title}</h2>
+    ${sub ? `<p>${sub}</p>` : ""}
+    ${dots ? `<div class="dots"><i></i><i></i><i></i></div>` : ""}
+  </section>`;
 }
 
 // ---------------------------------------------------------------- render
 
+let lastScreen = "";
+let lastHtml = "";
+
 function render() {
   const route = currentRoute() || "#/inicio";
-  const titles = { "#/inicio": "Pocket Client", "#/lol": "League of Legends", "#/valorant": "VALORANT" };
+  const titles = { "#/inicio": "Pocket Client", "#/lol": "League of Legends", "#/valorant": "Valorant" };
   document.getElementById("title").textContent = titles[route];
   document.getElementById("back").hidden = route === "#/inicio";
+  document.body.dataset.theme = route === "#/valorant" ? "valorant" : "lol";
 
-  if (route === "#/lol") $view.innerHTML = renderLol();
-  else if (route === "#/valorant") $view.innerHTML = renderValorant();
-  else $view.innerHTML = renderHome();
+  let html;
+  let screen = route;
+  if (route === "#/lol") {
+    screen += ":" + (S.status.lol ? S.phase : "off");
+    html = renderLol();
+  } else if (route === "#/valorant") {
+    html = renderValorant();
+  } else {
+    html = renderHome();
+  }
+
+  // Só mexe no DOM quando algo mudou (as animações não reiniciam à toa).
+  if (html !== lastHtml) {
+    $view.innerHTML = html;
+    lastHtml = html;
+  }
+  if (screen !== lastScreen) {
+    $view.classList.remove("enter");
+    void $view.offsetWidth; // reinicia a animação de entrada
+    $view.classList.add("enter");
+    lastScreen = screen;
+  }
 
   renderReadyCheck();
   tick();
 }
 
 function renderHome() {
+  const icon = profileIcon();
+  const name = S.status.summoner;
   const lol = S.status.lol
-    ? `<span class="pill ok">Cliente aberto</span>`
-    : `<span class="pill">Cliente fechado</span>`;
-  let val = `<span class="pill">Riot Client fechado</span>`;
+    ? `<span class="chip ok"><i></i>Cliente aberto</span>`
+    : `<span class="chip"><i></i>Cliente fechado</span>`;
+  let val = `<span class="chip"><i></i>Riot Client fechado</span>`;
   if (S.valorantStore) {
     val = S.valorantStore.source === "live"
-      ? `<span class="pill ok">Loja disponível</span>`
-      : `<span class="pill warn">Loja de hoje salva</span>`;
+      ? `<span class="chip ok"><i></i>Loja disponível</span>`
+      : `<span class="chip warn"><i></i>Loja de hoje salva</span>`;
   }
   return `
+    <div class="hello">
+      <div class="avatar">${icon ? `<img src="${icon}" alt="">` : I.user}</div>
+      <div>
+        <div class="eyebrow">${name ? "Bem-vindo de volta" : "Pocket Client"}</div>
+        <h2>${name ? esc(name.split("#")[0]) : "Escolha o jogo"}</h2>
+      </div>
+    </div>
     <div class="cards">
-      <button class="card lol" onclick="location.hash='#/lol'">
-        <h2>League of Legends</h2>${lol}
-        ${S.status.summoner ? `<p class="muted">Conectado como ${esc(S.status.summoner)}</p>` : ""}
+      <button class="game lol" onclick="location.hash='#/lol'">
+        ${I.hex}<span class="go">${I.chevron}</span>
+        <div class="eyebrow">Fila e seleção</div>
+        <h3>League of<br>Legends</h3>
+        ${lol}
       </button>
-      <button class="card val" onclick="location.hash='#/valorant'">
-        <h2>VALORANT</h2>${val}
+      <button class="game val" onclick="location.hash='#/valorant'">
+        ${I.blade}<span class="go">${I.chevron}</span>
+        <div class="eyebrow">Loja do dia</div>
+        <h3>Valorant</h3>
+        ${val}
       </button>
     </div>`;
 }
 
 function renderLol() {
-  if (!S.connected) return box("Conectando ao PC…", "Confira se a ponte está aberta no computador.");
-  if (!S.status.lol) return box("Aguardando o LoL", "Abra o cliente do League of Legends no PC.");
+  if (!S.connected) return hero("wifi", "Conectando", "Procurando o PC…", "Confira se o Pocket Client está aberto no computador.", { dots: true });
+  if (!S.status.lol) return hero("plug", "Aguardando", "Abra o LoL no PC", "Assim que o cliente abrir, a conexão é automática.", { dots: true });
 
   switch (S.phase) {
-    case "Matchmaking": {
-      const est = S.queue?.estimated ? `Estimado: ${mmss(S.queue.estimated)}` : "";
-      return `<div class="state-box"><h2>Na fila</h2>
-        <div class="big" data-tick="queue">00:00</div>
-        <p class="muted">${est}</p></div>`;
-    }
-    case "ReadyCheck":
-      return box("Partida encontrada", "Responda na tela de aceitar.");
-    case "ChampSelect":
-      return renderChampSelect();
+    case "Matchmaking": return renderQueue();
+    case "ReadyCheck": return hero("check", "Partida encontrada", "Responda rápido!", "Toque em aceitar na tela cheia.");
+    case "ChampSelect": return renderChampSelect();
     case "InProgress":
     case "Reconnect":
-      return box("Partida em andamento", "Boa sorte! 🍀");
+    case "GameStart":
+      return hero("swords", "Em partida", "Boa partida!", "Volte aqui quando acabar.");
     case "WaitingForStats":
     case "PreEndOfGame":
     case "EndOfGame":
-      return box("Fim de partida", "");
+      return hero("trophy", "Fim de jogo", "Partida encerrada", "Quando entrar na fila de novo, o cronômetro aparece aqui.");
     default:
-      return box("Tudo calmo", S.status.summoner ? `Conectado como ${esc(S.status.summoner)}` : "Conectado ao cliente.");
+      return hero("moon", S.phase === "Lobby" ? "No lobby" : "Tudo calmo", "Pronto para jogar",
+        `${S.status.summoner ? `Conectado como <b>${esc(S.status.summoner)}</b>. ` : ""}Entre na fila no PC e largue o mouse.`);
   }
 }
 
-function box(title, sub) {
-  return `<div class="state-box"><h2>${title}</h2><p class="muted">${sub}</p></div>`;
+function renderQueue() {
+  const est = S.queue?.estimated;
+  return `
+    <section class="queue">
+      <div class="eyebrow">Procurando partida</div>
+      <div class="ring-wrap">
+        <svg class="ring" viewBox="0 0 264 264" aria-hidden="true">
+          <circle class="track" cx="132" cy="132" r="120" fill="none" stroke-width="8"/>
+          <circle class="bar" data-tick="queue-ring" cx="132" cy="132" r="120" fill="none" stroke-width="8"
+                  stroke-dasharray="${QUEUE_RING}" stroke-dashoffset="${QUEUE_RING}"/>
+        </svg>
+        <div class="ring-center">
+          <div class="time num" data-tick="queue">00:00</div>
+          ${est ? `<div class="est">${I.clock}<span>estimado ${mmss(est)}</span></div>` : ""}
+        </div>
+      </div>
+      <p class="tip">Pode largar o PC. O celular vibra quando achar a partida.</p>
+    </section>`;
 }
 
 function renderChampSelect() {
   const cs = S.champSelect;
-  if (!cs) return box("Seleção de campeões", "Carregando…");
+  if (!cs) return hero("swords", "Seleção de campeões", "Carregando…", "", { dots: true });
 
   const bans = (list) => {
     const items = [...list];
     while (items.length < 5) items.push(0);
-    return items.map((id) => champImg(id)).join("");
+    return items.slice(0, 5).map((id) => id
+      ? `<span class="ban on"><img src="${CDRAGON_ICON(id)}" alt="${esc(champName(id))}" loading="lazy"></span>`
+      : `<span class="ban"></span>`).join("");
   };
 
-  const player = (p, mine) => {
+  const slot = (p, mine) => {
     const isMe = mine && p.cellId === cs.localCellId;
-    const shown = p.championId || (mine ? p.intentId : 0);
-    const isIntent = !p.championId && mine && p.intentId;
-    const label = p.championId ? champName(p.championId)
-      : isIntent ? champName(p.intentId)
-      : p.isActing ? "Escolhendo…" : "—";
-    const pos = mine ? (POSITIONS[p.position] || "") : "";
-    return `<div class="player ${p.isActing ? "acting" : ""} ${isMe ? "me" : ""}">
-      ${champImg(shown, isIntent ? "intent" : "")}
-      <div><div class="name">${esc(label)}${isMe ? " (você)" : ""}</div><div class="pos">${pos}</div></div>
-    </div>`;
+    const intent = mine && !p.championId && p.intentId;
+    const id = p.championId || (intent ? p.intentId : 0);
+    const name = id ? champName(id) : p.isActing ? "Escolhendo…" : "Aguardando";
+    // A posição some quando há algo mais útil a dizer (cabe numa linha só).
+    let sub = mine ? (POSITIONS[p.position] || "") : "";
+    if (intent) sub = "Pensando";
+    if (isMe) sub = sub ? `Você · ${sub}` : "Você";
+    const cls = ["slot", id ? "" : "empty", intent ? "intent" : "", p.isActing ? "acting" : "", isMe ? "me" : ""].join(" ");
+    const bg = id ? ` style="background-image:url('${champArt(id)}')"` : "";
+    return `<div class="${cls}"${bg}><div class="info">
+      <div class="name">${esc(name)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
+    </div></div>`;
   };
 
   return `
-    <div class="cs-header">
-      <span class="cs-phase">${CS_PHASES[cs.phase] || esc(cs.phase)}</span>
-      <span class="cs-timer" data-tick="cs">0</span>
+    <div class="cs-head">
+      <div><div class="eyebrow">Seleção de campeões</div><h2>${CS_PHASES[cs.phase] || esc(cs.phase)}</h2></div>
+      <div class="cs-timer num" data-tick="cs">0</div>
     </div>
-    <div class="bans">
-      <div class="row">${bans(cs.bans.mine)}</div>
-      <div class="row">${bans(cs.bans.theirs)}</div>
-    </div>
+    <div class="timebar"><i data-tick="cs-bar"></i></div>
+    <div class="bans"><div class="side">${bans(cs.bans.mine)}</div><div class="side">${bans(cs.bans.theirs)}</div></div>
     <div class="teams">
-      <div class="team mine"><h3>Seu time</h3>${cs.myTeam.map((p) => player(p, true)).join("")}</div>
-      <div class="team theirs"><h3>Inimigos</h3>${cs.theirTeam.map((p) => player(p, false)).join("")}</div>
+      <div class="mine"><p class="team-label">Seu time</p>${cs.myTeam.map((p) => slot(p, true)).join("")}</div>
+      <div class="theirs"><p class="team-label">Inimigos</p>${cs.theirTeam.map((p) => slot(p, false)).join("")}</div>
     </div>`;
 }
 
 function renderValorant() {
   const st = S.valorantStore;
-  if (!st) {
-    return box("Riot Client fechado", "Abra o Riot Client no PC para ver a loja do dia. (A integração com a loja real chega na Fase 4.)");
-  }
-  if (st.error) return box("Não foi possível ler a loja", "A Riot mudou algo; aguarde uma atualização.");
+  if (!st) return hero("plug", "Loja do dia", "Riot Client fechado", "Abra o Riot Client no PC para ver a loja. (A loja real chega na Fase 4.)");
+  if (st.error) return hero("alert", "Loja do dia", "Não deu para ler a loja", "A Riot mudou algo. Aguarde uma atualização do Pocket Client.");
+
   const saved = st.source === "cache" && st.savedAt
-    ? `<span class="pill warn">Salva às ${esc(new Date(st.savedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }))}</span>`
-    : "";
+    ? `<span class="chip warn"><i></i>Salva às ${esc(new Date(st.savedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }))}</span>`
+    : `<span class="chip ok"><i></i>Ao vivo</span>`;
   const skins = st.skins.map((s) => `
     <div class="skin">
-      <div class="img">${s.image ? `<img src="${esc(s.image)}" alt="">` : `<span class="ph">sem imagem</span>`}</div>
-      <div class="name">${esc(s.name)}</div>
-      <div class="price">${s.priceVP} VP</div>
+      <div class="meta">
+        <div class="name">${esc(s.name)}</div>
+        <div class="price"><i>VP</i>${Number(s.priceVP).toLocaleString("pt-BR")}</div>
+      </div>
+      <div class="art">${s.image ? `<img src="${esc(s.image)}" alt="" loading="lazy">` : `<span class="ph">sem imagem</span>`}</div>
     </div>`).join("");
   return `
-    <div class="store-head">
-      <div><div class="muted">Próxima loja em</div><div class="store-timer" data-tick="store">--:--:--</div></div>
+    <section class="store-hero">
       ${saved}
-    </div>
+      <div class="eyebrow">Próxima loja em</div>
+      <div class="count num" data-tick="store">--:--:--</div>
+    </section>
     <div class="skins">${skins}</div>`;
 }
 
-// ---------------------------------------------------------------- ready check (overlay)
+// ---------------------------------------------------------------- partida encontrada (overlay)
 
 let lastReadyActive = false;
+let lastReadyResponse = "";
 
 function renderReadyCheck() {
   const rc = S.readyCheck;
@@ -254,13 +348,21 @@ function renderReadyCheck() {
 
   if (active && !lastReadyActive && navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
   lastReadyActive = !!active;
-  if (!active) return;
+  if (!active) { lastReadyResponse = ""; return; }
+  if (rc.response === lastReadyResponse) return;
+  lastReadyResponse = rc.response;
 
-  const answered = rc.response === "Accepted" || rc.response === "Declined";
-  document.getElementById("ready-actions").hidden = answered;
+  const btn = document.getElementById("accept");
   const status = document.getElementById("ready-status");
-  status.hidden = !answered;
-  status.textContent = rc.response === "Accepted" ? "Aceito ✓, aguardando os outros" : "Recusado";
+  const answered = rc.response === "Accepted" || rc.response === "Declined";
+  btn.className = "btn-accept" + (answered ? " done" : "") + (rc.response === "Declined" ? " declined" : "");
+  btn.disabled = answered;
+  btn.innerHTML = answered
+    ? (rc.response === "Accepted" ? I.check : I.x)
+    : `<b>ACEITAR</b><span id="ready-timer" class="num">${READY_SECONDS}</span>`;
+  document.getElementById("decline").hidden = answered;
+  status.textContent = rc.response === "Accepted" ? "Aceito! Aguardando os outros…"
+    : rc.response === "Declined" ? "Partida recusada" : "";
 }
 
 document.getElementById("accept").onclick = () => send({ type: "accept" });
@@ -269,16 +371,34 @@ document.getElementById("decline").onclick = () => send({ type: "decline" });
 // ---------------------------------------------------------------- contadores locais
 
 function tick() {
-  const set = (key, text) => {
-    const el = document.querySelector(`[data-tick="${key}"]`);
-    if (el) el.textContent = text;
-  };
-  if (S.queue) set("queue", mmss(S.queue.timeInQueue + elapsed(S.queue)));
-  if (S.champSelect) set("cs", Math.max(0, Math.ceil(S.champSelect.timeLeftMs / 1000 - elapsed(S.champSelect))));
-  if (S.valorantStore) set("store", hhmmss(Math.max(0, S.valorantStore.expiresInSec - elapsed(S.valorantStore))));
+  const q = (key) => document.querySelector(`[data-tick="${key}"]`);
+  const text = (key, value) => { const el = q(key); if (el) el.textContent = value; };
+
+  if (S.queue) {
+    const t = S.queue.timeInQueue + elapsed(S.queue);
+    text("queue", mmss(t));
+    const ring = q("queue-ring");
+    if (ring && S.queue.estimated) {
+      const p = Math.min(1, t / S.queue.estimated);
+      ring.setAttribute("stroke-dashoffset", String(QUEUE_RING * (1 - p)));
+    }
+  }
+
+  if (S.champSelect) {
+    const left = Math.max(0, S.champSelect.timeLeftMs / 1000 - elapsed(S.champSelect));
+    const el = q("cs");
+    if (el) { el.textContent = Math.ceil(left); el.classList.toggle("low", left <= 10 && left > 0); }
+    const bar = q("cs-bar");
+    if (bar) bar.style.transform = `scaleX(${S.champSelect.totalMs ? left / (S.champSelect.totalMs / 1000) : 0})`;
+  }
+
+  if (S.valorantStore) text("store", hhmmss(Math.max(0, S.valorantStore.expiresInSec - elapsed(S.valorantStore))));
+
   if (S.readyCheck) {
-    document.getElementById("ready-timer").textContent =
-      Math.max(0, Math.ceil(S.readyCheck.timer - elapsed(S.readyCheck)));
+    const left = Math.max(0, S.readyCheck.timer - elapsed(S.readyCheck));
+    const t = document.getElementById("ready-timer");
+    if (t) t.textContent = Math.ceil(left);
+    document.getElementById("ready-ring").setAttribute("stroke-dashoffset", String(READY_RING * (1 - left / READY_SECONDS)));
   }
 }
 

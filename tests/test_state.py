@@ -84,3 +84,12 @@ async def test_disconnect_resets():
     await st.handle_lcu_event(URI_PHASE, "Matchmaking")
     await st.set_lol_connected(False)
     assert st.phase == "None" and st.queue is None and st.summoner is None
+
+
+async def test_status_has_summoner_icon():
+    st = BridgeState()
+    await st.handle_lcu_event("/lol-summoner/v1/current-summoner", fixture("summoner.json"))
+    assert st.status_message()["iconId"] == 29
+    await st.set_lol_connected(True)
+    await st.set_lol_connected(False)
+    assert st.status_message()["iconId"] is None

@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocket Client: conectar o celular</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="lol">
+  <!-- Modelo preenchido pela ponte (server.py): o QR e a URL entram no lugar dos marcadores. -->
+  <main class="pc">
+    <div class="pc-qr">{{QR}}</div>
+    <div>
+      <div class="eyebrow">Pocket Client</div>
+      <h1>Conecte o celular</h1>
+      <ol>
+        <li>Deixe o celular no <b>mesmo Wi-Fi</b> deste PC.</li>
+        <li>Aponte a câmera para o QR code e abra o link.</li>
+        <li>No celular, use "Adicionar à tela inicial" para abrir mais rápido depois.</li>
+      </ol>
+      <div class="stats">
+        <span id="lol" class="chip"><i></i>LoL: procurando…</span>
+        <span id="phones" class="chip"><i></i>Nenhum celular conectado</span>
+      </div>
+      <p class="url">{{URL}}</p>
+      <p class="muted" style="font-size:.85rem">Deixe a janela preta do Pocket Client aberta. Pode fechar esta aba.</p>
+    </div>
+  </main>
+  <script>
+    "use strict";
+    const TOKEN = "{{TOKEN}}";
+    const lol = document.getElementById("lol");
+    const phones = document.getElementById("phones");
+    function chip(el, ok, text) { el.className = "chip" + (ok ? " ok" : ""); el.innerHTML = "<i></i>" + text; }
+    function connect() {
+      const ws = new WebSocket(`ws://${location.host}/ws?pc=1&t=${encodeURIComponent(TOKEN)}`);
+      ws.onmessage = (e) => {
+        const m = JSON.parse(e.data);
+        if (m.type === "status") {
+          chip(lol, m.lol, m.lol ? "LoL conectado" + (m.summoner ? " · " + m.summoner.replace(/[<>&]/g, "") : "") : "LoL fechado");
+        } else if (m.type === "clients") {
+          chip(phones, m.count > 0, m.count === 0 ? "Nenhum celular conectado"
+            : m.count === 1 ? "1 celular conectado" : m.count + " celulares conectados");
+        }
+      };
+      ws.onclose = () => { chip(lol, false, "Pocket Client fechado"); chip(phones, false, "—"); setTimeout(connect, 2000); };
+    }
+    connect();
+  </script>
+</body>
+</html>

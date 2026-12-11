@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0b0f17">
+  <meta name="theme-color" content="#070b12">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>Pocket Client</title>
@@ -12,27 +12,45 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-theme="lol">
+  <!-- gradiente compartilhado pelos anéis -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="goldGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0" stop-color="#f0d595"/><stop offset="1" stop-color="#0ac8b9"/>
+      </linearGradient>
+    </defs>
+  </svg>
+
   <header class="topbar">
-    <button id="back" class="back" hidden aria-label="Voltar">‹</button>
+    <button id="back" class="back" hidden aria-label="Voltar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    </button>
     <h1 id="title">Pocket Client</h1>
-    <span id="conn" class="conn off" title="Conexão com o PC">●</span>
+    <span id="conn" class="conn" title="Conexão com o PC"><i></i><span>PC</span></span>
   </header>
 
-  <div id="offline" class="banner" hidden>Sem conexão com o PC. Tentando de novo…</div>
+  <div id="offline" class="banner" hidden><span class="spinner"></span>Sem conexão com o PC. Tentando de novo…</div>
 
   <main id="view"></main>
 
   <!-- Partida encontrada: aparece por cima de qualquer tela -->
   <div id="ready" class="overlay" hidden>
     <div class="ready-box">
+      <div class="eyebrow">League of Legends</div>
       <p class="ready-title">Partida encontrada!</p>
-      <div class="ready-timer" id="ready-timer">12</div>
-      <div id="ready-actions">
-        <button id="accept" class="btn btn-accept">ACEITAR</button>
-        <button id="decline" class="btn btn-decline">Recusar</button>
+      <div class="accept-wrap">
+        <svg class="ring" viewBox="0 0 250 250" aria-hidden="true">
+          <circle class="track" cx="125" cy="125" r="118" fill="none" stroke-width="6"/>
+          <circle id="ready-ring" class="bar" cx="125" cy="125" r="118" fill="none" stroke-width="6"
+                  stroke-dasharray="741.4" stroke-dashoffset="0" stroke-linecap="round"/>
+        </svg>
+        <button id="accept" class="btn-accept">
+          <b>ACEITAR</b><span id="ready-timer" class="num">12</span>
+        </button>
       </div>
-      <p id="ready-status" class="ready-status" hidden></p>
+      <button id="decline" class="btn-decline">Recusar</button>
+      <p id="ready-status" class="ready-status"></p>
     </div>
   </div>
 

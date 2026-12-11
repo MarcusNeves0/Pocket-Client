@@ -1,9 +1,8 @@
-"""QR code com a URL de acesso, no terminal e em PNG."""
+"""QR code com a URL de acesso, no terminal (o painel do PC usa SVG, ver server.py)."""
 from __future__ import annotations
 
 import io
 import sys
-from pathlib import Path
 
 import qrcode
 
@@ -17,13 +16,6 @@ def print_qr(url: str) -> None:
     try:
         sys.stdout.write(buf.getvalue())
     except UnicodeEncodeError:
-        print("(o terminal não suporta o QR; abra o PNG salvo)")
+        print("(o terminal não suporta o QR; use o painel do PC no navegador)")
     sys.stdout.flush()
 
-
-def save_qr_png(url: str, path: Path) -> Path | None:
-    try:
-        qrcode.make(url).save(path)
-        return path
-    except Exception:  # pillow pode não estar instalado
-        return None
