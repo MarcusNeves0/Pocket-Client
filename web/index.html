@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Pocket Client</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="back" class="back" hidden aria-label="Voltar">‹</button>
+    <h1 id="title">Pocket Client</h1>
+    <span id="conn" class="conn off" title="Conexão com o PC">●</span>
+  </header>
+
+  <div id="offline" class="banner" hidden>Sem conexão com o PC. Tentando de novo…</div>
+
+  <main id="view"></main>
+
+  <!-- Partida encontrada: aparece por cima de qualquer tela -->
+  <div id="ready" class="overlay" hidden>
+    <div class="ready-box">
+      <p class="ready-title">Partida encontrada!</p>
+      <div class="ready-timer" id="ready-timer">12</div>
+      <div id="ready-actions">
+        <button id="accept" class="btn btn-accept">ACEITAR</button>
+        <button id="decline" class="btn btn-decline">Recusar</button>
+      </div>
+      <p id="ready-status" class="ready-status" hidden></p>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

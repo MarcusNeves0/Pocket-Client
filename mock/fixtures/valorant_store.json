@@ -1,0 +1,12 @@
+{
+  "type": "valorantStore",
+  "source": "cache",
+  "savedAt": "2026-12-11T09:00:00",
+  "expiresInSec": 41230,
+  "skins": [
+    { "uuid": "mock-1", "name": "Vandal Prime", "priceVP": 1775, "image": "" },
+    { "uuid": "mock-2", "name": "Phantom Oni", "priceVP": 1775, "image": "" },
+    { "uuid": "mock-3", "name": "Sheriff Reaver", "priceVP": 1775, "image": "" },
+    { "uuid": "mock-4", "name": "Faca Glitchpop", "priceVP": 3550, "image": "" }
+  ]
+}
