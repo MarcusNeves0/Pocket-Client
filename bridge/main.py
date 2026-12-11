@@ -19,6 +19,7 @@ from .recorder import Recorder
 from .relay import RelayClient
 from .server import create_app
 from .state import BridgeState
+from .valorant import ValorantWatcher
 
 log = logging.getLogger("bridge")
 
@@ -98,6 +99,8 @@ async def run(args: argparse.Namespace) -> None:
     print("Se o Windows perguntar sobre o firewall, permita em 'Redes privadas'.\n", flush=True)
 
     tasks = [asyncio.create_task(source.run()), asyncio.create_task(load_champions(state))]
+    if not args.mock:  # no mock a loja é a fixture
+        tasks.append(asyncio.create_task(ValorantWatcher(state).run()))
     if relay:
         tasks.append(asyncio.create_task(relay.run()))
     try:

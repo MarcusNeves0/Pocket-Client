@@ -1,6 +1,6 @@
 # Pocket Client
 
-Aceite partidas do LoL pelo celular. Um programa roda no PC, conversa com o cliente do
+Aceite partidas do LoL e veja a loja do dia do VALORANT pelo celular. Um programa roda no PC, conversa com o cliente do
 League of Legends e manda tudo para o celular pela internet (ou pela rede Wi-Fi, sem internet).
 
 O plano completo está em [plano-app-fila-lol.md](plano-app-fila-lol.md).
@@ -36,6 +36,9 @@ completa:
    para o QR da página do PC, que já conecta sozinho.
 5. **Instale o app:** no Android aparece o botão **Instalar o app** na tela inicial do site; no iPhone,
    toque em **Compartilhar → Adicionar à Tela de Início**.
+
+**Loja do VALORANT:** basta o **Riot Client** aberto e logado no PC (não precisa abrir o jogo). A loja
+fica salva e aparece no celular mesmo depois de fechar o Riot Client, até o reset do dia.
 
 Pronto. Das próximas vezes é só abrir o app: ele conecta sozinho quando o Pocket Client estiver aberto
 no PC, **até no 4G**. Quando a partida for encontrada, aparece o botão **ACEITAR** (e o Android vibra).
@@ -97,6 +100,19 @@ Outras opções da ponte: `--port N`, `--no-qr`, `--open`/`--no-open` (painel do
 
 O painel do PC fica em `http://127.0.0.1:8765/pc` e só responde para o próprio PC.
 
+### Loja do VALORANT (`bridge/valorant.py`)
+
+⚠️ Não oficial: a loja vem de uma API interna dos servidores do VALORANT, mapeada pela comunidade
+(valapidocs.techchrism.me). Pode quebrar quando a Riot mudar algo; aí o celular mostra "Loja indisponível".
+
+- Tokens da conta logada: `GET https://127.0.0.1:{porta}/entitlements/v1/token` (lockfile do Riot Client).
+- Região: `/riotclient/region-locale` (ex.: `BR1` → shard `na`), com o `ShooterGame.log` como reserva.
+- Loja: `POST https://pd.{shard}.a.pvp.net/store/v3/storefront/{puuid}`; nomes e imagens em pt-BR pelo
+  `valorant-api.com` (cache em `%APPDATA%\PocketClient\valorant-skins-pt-BR.json`).
+- Busca uma vez por dia (e de novo no reset); depois de erro espera 5 min. A loja fica em
+  `%APPDATA%\PocketClient\valorant-store.json`.
+- Os tokens nunca saem do PC: para o celular e a nuvem vão só nomes, preços e imagens.
+
 ### Ponte na Cloudflare (`cloud/`)
 
 O site do celular e a ponte PC ↔ celular rodam num Worker da Cloudflare com dois Durable Objects:
@@ -127,7 +143,7 @@ pasta `web/` (o que não deve ir para lá fica em `web/.assetsignore`).
 | 2. Polimento | Parcial: ícones/nomes, hover, vibração, reconexão |
 | 3. Distribuição | `.exe` com PyInstaller pronto; atualizador ainda não |
 | Futura (adiantada) | Ponte na Cloudflare: código de pareamento, app instalável, funciona no 4G |
-| 4. VALORANT | Só a tela e uma loja falsa no mock |
+| 4. VALORANT | Loja do dia real (só leitura), com cache diário; loja noturna ainda não |
 
 ### Estrutura
 
@@ -139,6 +155,8 @@ bridge/         ponte Python (python -m bridge)
   server.py     aiohttp: interface estática + WebSocket, protegidos por token
   recorder.py   gravação dos eventos (--record)
   relay.py      conexão com a ponte na Cloudflare (código de pareamento)
+  riotclient.py lockfile do Riot Client + tokens da sessão (só 127.0.0.1)
+  valorant.py   loja do dia do VALORANT: storefront + valorant-api.com + cache
   gameicons.py  ícones dos jogos (instalação local ou web/icons/games)
   champions.py  nomes dos campeões (Data Dragon) com cache
   config.py     token, porta, %APPDATA%\PocketClient
@@ -146,7 +164,7 @@ web/            interface do celular (HTML/CSS/JS puro, sem build) = site da Clo
 cloud/          Worker da Cloudflare (ponte PC <-> celular, pareamento, download do .exe)
 mock/           simulador da LCU + fixtures
 scripts/        build.bat, explore_lcu.py, make_icon.py
-tests/          testes de state.py
+tests/          testes (estado, nuvem, loja do VALORANT, ícones)
 ```
 
 ### Notas

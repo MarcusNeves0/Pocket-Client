@@ -180,7 +180,7 @@ class BridgeState:
 
     async def set_valorant_store(self, msg: Message | None) -> None:
         self.valorant_store = msg
-        self.valorant = msg is not None
+        self.valorant = bool(msg and msg.get("skins"))
         await self._emit(self.status_message())
         await self._emit(msg)
 

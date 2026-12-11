@@ -318,9 +318,11 @@ function renderHome() {
   const lol = S.status.lol
     ? `<span class="chip ok"><i></i>Cliente aberto</span>`
     : `<span class="chip"><i></i>Cliente fechado</span>`;
+  const vs = S.valorantStore;
   let val = `<span class="chip"><i></i>Riot Client fechado</span>`;
-  if (S.valorantStore) {
-    val = S.valorantStore.source === "live"
+  if (vs && vs.error) val = `<span class="chip warn"><i></i>Loja indisponível</span>`;
+  else if (vs && vs.skins) {
+    val = vs.source === "live"
       ? `<span class="chip ok"><i></i>Loja disponível</span>`
       : `<span class="chip warn"><i></i>Loja de hoje salva</span>`;
   }
@@ -477,7 +479,8 @@ function renderChampSelect() {
 
 function renderValorant() {
   const st = S.valorantStore;
-  if (!st) return hero("plug", "Loja do dia", "Riot Client fechado", "Abra o Riot Client no PC para ver a loja. (A loja real chega na Fase 4.)");
+  if (!st || st.closed) return hero("plug", "Loja do dia", "Riot Client fechado",
+    "Abra o Riot Client no PC (não precisa abrir o jogo). Depois a loja fica salva até o fim do dia.");
   if (st.error) return hero("alert", "Loja do dia", "Não deu para ler a loja", "A Riot mudou algo. Aguarde uma atualização do Pocket Client.");
 
   const saved = st.source === "cache" && st.savedAt
@@ -534,6 +537,12 @@ document.getElementById("decline").onclick = () => send({ type: "decline" });
 
 // ---------------------------------------------------------------- contadores locais
 
+// expiresAt é absoluto (vale mesmo para a loja guardada na nuvem); a fixture do mock só tem expiresInSec.
+function storeSecondsLeft(st) {
+  const left = st.expiresAt ? (st.expiresAt - Date.now()) / 1000 : st.expiresInSec - elapsed(st);
+  return Math.max(0, left);
+}
+
 function tick() {
   const q = (key) => document.querySelector(`[data-tick="${key}"]`);
   const text = (key, value) => { const el = q(key); if (el) el.textContent = value; };
@@ -556,7 +565,7 @@ function tick() {
     if (bar) bar.style.transform = `scaleX(${S.champSelect.totalMs ? left / (S.champSelect.totalMs / 1000) : 0})`;
   }
 
-  if (S.valorantStore) text("store", hhmmss(Math.max(0, S.valorantStore.expiresInSec - elapsed(S.valorantStore))));
+  if (S.valorantStore?.skins) text("store", hhmmss(storeSecondsLeft(S.valorantStore)));
 
   if (S.readyCheck) {
     const left = Math.max(0, S.readyCheck.timer - elapsed(S.readyCheck));
