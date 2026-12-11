@@ -51,6 +51,7 @@ const S = {
   champSelect: null,  // + receivedAt, totalMs
   champions: { names: {}, aliases: {}, version: null },
   valorantStore: null, // + receivedAt
+  gameIcons: { lol: false, valorant: false },
 };
 
 // ---------------------------------------------------------------- WebSocket
@@ -104,6 +105,7 @@ function onMessage(m) {
       S.champions = { names: m.names || {}, aliases: m.aliases || {}, version: m.version };
       break;
     case "valorantStore": S.valorantStore = { ...m, receivedAt: now }; break;
+    case "gameIcons": S.gameIcons = { lol: !!m.lol, valorant: !!m.valorant }; break;
     default: return;
   }
   render();
@@ -157,6 +159,7 @@ function hero(icon, eyebrow, title, sub, { dots = false } = {}) {
 
 let lastScreen = "";
 let lastHtml = "";
+let enterTimer = 0;
 
 function render() {
   const route = currentRoute() || "#/inicio";
@@ -182,14 +185,27 @@ function render() {
     lastHtml = html;
   }
   if (screen !== lastScreen) {
+    // Animação de entrada só na troca de tela. A classe sai logo depois, senão cada
+    // mensagem nova (que recria os elementos) faria a tela "piscar" de novo.
     $view.classList.remove("enter");
-    void $view.offsetWidth; // reinicia a animação de entrada
+    void $view.offsetWidth;
     $view.classList.add("enter");
+    clearTimeout(enterTimer);
+    enterTimer = setTimeout(() => $view.classList.remove("enter"), 700);
     lastScreen = screen;
   }
 
   renderReadyCheck();
   tick();
+}
+
+// Ícone do jogo instalado no PC (servido pela ponte). Sem ele, fica o emblema genérico.
+function gameIcon(game) {
+  return S.gameIcons[game] ? `<img class="logo" src="game-icon/${game}.png" alt="">` : "";
+}
+
+function gameEmblem(game, fallback) {
+  return S.gameIcons[game] ? `<img class="emblem photo" src="game-icon/${game}.png" alt="">` : fallback;
 }
 
 function renderHome() {
@@ -214,14 +230,14 @@ function renderHome() {
     </div>
     <div class="cards">
       <button class="game lol" onclick="location.hash='#/lol'">
-        ${I.hex}<span class="go">${I.chevron}</span>
-        <div class="eyebrow">Fila e seleção</div>
+        ${gameEmblem("lol", I.hex)}<span class="go">${I.chevron}</span>
+        <div class="card-top">${gameIcon("lol")}<div class="eyebrow">Fila e seleção</div></div>
         <h3>League of<br>Legends</h3>
         ${lol}
       </button>
       <button class="game val" onclick="location.hash='#/valorant'">
-        ${I.blade}<span class="go">${I.chevron}</span>
-        <div class="eyebrow">Loja do dia</div>
+        ${gameEmblem("valorant", I.blade)}<span class="go">${I.chevron}</span>
+        <div class="card-top">${gameIcon("valorant")}<div class="eyebrow">Loja do dia</div></div>
         <h3>Valorant</h3>
         ${val}
       </button>

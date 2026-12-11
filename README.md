@@ -120,4 +120,13 @@ tests/          testes de state.py
   O celular só pode aceitar ou recusar; nada é repassado para a LCU além disso.
 - O campo `timer` do ready check é tratado como tempo decorrido (12 s no total). Conferir com uma
   gravação real.
+- **Ícones dos jogos**: a ponte lê os `.ico` que o Riot Client guarda em
+  `C:\ProgramData\Riot Games\Metadata` e serve em `/game-icon/lol.png` e `/game-icon/valorant.png`.
+  Nenhuma arte da Riot fica no repositório; sem o jogo instalado, o celular mostra um emblema genérico.
 - `dist\` não vai para o git. Para distribuir, a ideia é publicar o `.exe` nas Releases do GitHub (Fase 3).
+
+---
+
+Pocket Client não é endossado pela Riot Games e não reflete as opiniões da Riot Games nem de
+ninguém envolvido oficialmente na produção ou gestão das propriedades da Riot Games. Riot Games
+e todas as propriedades associadas são marcas comerciais ou registradas da Riot Games, Inc.

@@ -15,6 +15,7 @@ import qrcode
 import qrcode.image.svg
 from aiohttp import WSMsgType, web
 
+from . import gameicons
 from .state import BridgeState, Message
 
 log = logging.getLogger(__name__)
@@ -65,6 +66,12 @@ def create_app(state: BridgeState, lol: LolActions, token: str, web_dir: Path,
                     .replace("{{TOKEN}}", html.escape(token)))
         return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-store"})
 
+    async def game_icon(request: web.Request) -> web.StreamResponse:
+        png = gameicons.icon_png(request.match_info["game"])
+        if not png:
+            raise web.HTTPNotFound()
+        return web.Response(body=png, content_type="image/png")
+
     async def send_all(msg: Message) -> None:
         data = json.dumps(msg)
         for ws in list(phones | panels):
@@ -85,6 +92,7 @@ def create_app(state: BridgeState, lol: LolActions, token: str, web_dir: Path,
         await ws.prepare(request)
         for msg in state.snapshot():
             await ws.send_json(msg)
+        await ws.send_json(gameicons.available())
         group.add(ws)
         if not is_panel:
             log.info("Celular conectado (%s)", request.remote)
@@ -126,5 +134,6 @@ def create_app(state: BridgeState, lol: LolActions, token: str, web_dir: Path,
     app.router.add_get("/index.html", index)
     app.router.add_get("/pc", pc_panel)
     app.router.add_get("/ws", websocket)
+    app.router.add_get("/game-icon/{game}.png", game_icon)
     app.router.add_static("/", web_dir, show_index=False)
     return app
