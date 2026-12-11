@@ -12,7 +12,7 @@ APP_NAME = "PocketClient"
 VERSION = "0.2.0"
 DEFAULT_PORT = 8765
 # Site da ponte na Cloudflare (pasta cloud/). Vazio = só conexão local pelo QR.
-DEFAULT_RELAY_URL = ""
+DEFAULT_RELAY_URL = "https://pocket-client.marcusneves0.workers.dev"
 
 
 def app_dir() -> Path:

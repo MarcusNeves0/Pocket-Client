@@ -1,9 +1,11 @@
 # Pocket Client
 
 Aceite partidas do LoL pelo celular. Um programa roda no PC, conversa com o cliente do
-League of Legends e mostra uma página no celular, na mesma rede Wi-Fi.
+League of Legends e manda tudo para o celular pela internet (ou pela rede Wi-Fi, sem internet).
 
 O plano completo está em [plano-app-fila-lol.md](plano-app-fila-lol.md).
+
+**Site do celular:** https://pocket-client.marcusneves0.workers.dev
 
 ---
 
@@ -17,34 +19,40 @@ Você recebe uma pasta com 3 arquivos:
 | `PocketClient-Gravar.bat` | Igual ao normal, mas também grava os eventos do LoL (para testes) |
 | `PocketClient-Simular.bat` | Simula uma fila sem precisar do LoL aberto (para testar o celular) |
 
+### No PC
 1. **Abra o LoL** e faça login.
 2. **Dê dois cliques em `PocketClient.exe`.**
    - Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
      Isso acontece porque o programa não tem assinatura digital paga.
-   - Se o Windows perguntar sobre o firewall, marque **Redes privadas** e clique em **Permitir**.
-3. Abre uma janela preta (deixe aberta) e uma **página no navegador com o QR code**.
-   Ela também mostra se o LoL foi encontrado e quantos celulares estão conectados.
-4. **No celular** (no mesmo Wi-Fi do PC), aponte a câmera para o QR e abra o link.
-5. Pronto. Quando a partida for encontrada, aparece o botão **ACEITAR** no celular.
+3. Abre uma janela preta (deixe aberta) e uma página no navegador com um **código de 6 caracteres**
+   (ex.: `K7P2XM`) e um QR code.
 
-Para fechar, feche a janela preta.
+### No celular (só na primeira vez)
+4. Abra **https://pocket-client.marcusneves0.workers.dev** e digite o código. Ou aponte a câmera
+   para o QR da página do PC, que já conecta sozinho.
+5. **Instale o app:** no Android aparece o botão **Instalar o app** na tela inicial do site; no iPhone,
+   toque em **Compartilhar → Adicionar à Tela de Início**.
 
-**Dica:** no celular, use "Adicionar à tela inicial". O atalho continua funcionando nas próximas vezes,
-desde que o programa esteja aberto no PC.
+Pronto. Das próximas vezes é só abrir o app: ele conecta sozinho quando o Pocket Client estiver aberto
+no PC, **até no 4G**. Quando a partida for encontrada, aparece o botão **ACEITAR** (e o Android vibra).
 
-### Se o celular não abrir a página
+Para fechar, feche a janela preta. O código troca sozinho a cada 10 minutos e só vale uma vez; os
+celulares já conectados não precisam dele de novo. Na página do PC dá para **desconectar todos os
+celulares** (eles vão precisar de um código novo).
 
-- Confira se o celular está no **mesmo Wi-Fi** do PC (não no 4G, e não numa rede de visitantes).
-- No Windows, a rede do PC precisa estar como **Privada**: Configurações → Rede e Internet → Wi-Fi
-  (ou Ethernet) → clique na rede → Tipo de perfil de rede → **Privada**.
-- Se apareceu "Acesso negado", escaneie o QR de novo (o link tem uma senha).
+### Sem internet (mesmo Wi-Fi)
+Na página do PC, abra **"Conexão pela rede local"** e escaneie aquele QR. Funciona só no mesmo Wi-Fi.
+Se o Windows perguntar sobre o firewall, marque **Redes privadas**. Se não abrir:
+- confira se o celular está no **mesmo Wi-Fi** do PC (não numa rede de visitantes);
+- a rede do PC precisa estar como **Privada**: Configurações → Rede e Internet → Wi-Fi (ou Ethernet)
+  → clique na rede → Tipo de perfil de rede → **Privada**.
 
 ---
 
 ## Validando com o LoL (Fase 0)
 
 1. Abra o LoL.
-2. Dois cliques em **`PocketClient-Gravar.bat`** e escaneie o QR com o celular.
+2. Dois cliques em **`PocketClient-Gravar.bat`** e conecte o celular pelo código.
 3. Jogue uma fila **Alternada (Draft)**, que tem bans e picks em ordem, e confira:
 
 | Momento | O que conferir no celular |
@@ -80,9 +88,27 @@ python -m venv .venv
 | `scripts\build.bat` | Gera `dist\` com o `.exe` e os dois `.bat` |
 | `.venv\Scripts\python scripts\explore_lcu.py --all` | Loga **todos** os eventos da LCU, não só os usados |
 
-Outras opções da ponte: `--port N`, `--no-qr`, `--open`/`--no-open` (painel do PC no navegador), `-v`.
+Outras opções da ponte: `--port N`, `--no-qr`, `--open`/`--no-open` (painel do PC no navegador),
+`--relay URL` (outra ponte na nuvem, ex.: `http://127.0.0.1:8787`), `--no-relay` (só rede local), `-v`.
 
 O painel do PC fica em `http://127.0.0.1:8765/pc` e só responde para o próprio PC.
+
+### Ponte na Cloudflare (`cloud/`)
+
+O site do celular e a ponte PC ↔ celular rodam num Worker da Cloudflare com dois Durable Objects:
+`Room` (um por PC: liga o PC aos celulares e guarda o último estado) e `Directory` (códigos de
+pareamento de 6 caracteres, 10 min, uso único, com limite de tentativas por IP). O site é a própria
+pasta `web/` (o que não deve ir para lá fica em `web/.assetsignore`).
+
+- **Publicação:** automática a cada push na `main` (Workers Builds, diretório raiz `cloud`).
+- **Testar localmente:** `cd cloud`, `npm install`, `npx wrangler dev --port 8787` e, em outro terminal,
+  `.venv\Scripts\python -m bridge --mock --relay http://127.0.0.1:8787`. Abra `http://127.0.0.1:8787`.
+- **Endereço:** `DEFAULT_RELAY_URL` em `bridge/config.py` (cada PC pode sobrescrever com `relay_url`
+  no `%APPDATA%\PocketClient\config.json`).
+- **Segurança:** o PC só faz conexão de saída e se identifica com `pc_id` + `pc_secret` (gerados na
+  primeira execução). Cada celular pareado recebe uma chave própria. Do celular para o PC só passam
+  aceitar e recusar. As mensagens (fila, seleção, nome do invocador) passam pela Cloudflare; a senha do
+  lockfile nunca sai do PC.
 
 ### Status
 
@@ -92,6 +118,7 @@ O painel do PC fica em `http://127.0.0.1:8765/pc` e só responde para o próprio
 | 1. MVP local | Ponte + WebSocket + token + telas (fila, aceitar, seleção) + modo mock |
 | 2. Polimento | Parcial: ícones/nomes, hover, vibração, reconexão |
 | 3. Distribuição | `.exe` com PyInstaller pronto; atualizador ainda não |
+| Futura (adiantada) | Ponte na Cloudflare: código de pareamento, app instalável, funciona no 4G |
 | 4. VALORANT | Só a tela e uma loja falsa no mock |
 
 ### Estrutura
@@ -103,9 +130,12 @@ bridge/         ponte Python (python -m bridge)
   state.py      estado + conversão LCU -> protocolo do celular
   server.py     aiohttp: interface estática + WebSocket, protegidos por token
   recorder.py   gravação dos eventos (--record)
+  relay.py      conexão com a ponte na Cloudflare (código de pareamento)
+  gameicons.py  ícones dos jogos (instalação local ou web/icons/games)
   champions.py  nomes dos campeões (Data Dragon) com cache
   config.py     token, porta, %APPDATA%\PocketClient
-web/            interface do celular (HTML/CSS/JS puro, sem build)
+web/            interface do celular (HTML/CSS/JS puro, sem build) = site da Cloudflare
+cloud/          Worker da Cloudflare (ponte PC <-> celular, pareamento)
 mock/           simulador da LCU + fixtures
 scripts/        build.bat, explore_lcu.py, make_icon.py
 tests/          testes de state.py
