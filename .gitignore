@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+*.spec
+# gravações reais da LCU (podem ter nome de invocador)
+scripts/recordings/
