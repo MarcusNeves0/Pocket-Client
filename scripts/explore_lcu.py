@@ -1,5 +1,9 @@
 """Fase 0: conecta na LCU e loga TODOS os eventos de fila, ready check e seleção.
 
+Normalmente não precisa deste script: `python -m bridge --record` (ou o
+PocketClient-Gravar.bat ao lado do .exe) já grava os mesmos eventos. Use este só para
+ver eventos de fora da lista (--all).
+
 Uso (com o cliente do LoL aberto):
     python scripts/explore_lcu.py            # só os endpoints que interessam
     python scripts/explore_lcu.py --all      # tudo (muito barulho)
@@ -20,6 +24,7 @@ import aiohttp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bridge.lcu import find_credentials  # noqa: E402
+from bridge.recorder import Recorder  # noqa: E402
 from bridge.state import WATCHED_URIS  # noqa: E402
 
 OUT = Path(__file__).parent / "recordings"
@@ -30,7 +35,7 @@ async def main(all_events: bool) -> None:
     if not creds:
         print("Cliente do LoL não encontrado. Abra o cliente e tente de novo.")
         return
-    OUT.mkdir(exist_ok=True)
+    save = Recorder(OUT).save
     print(f"Conectando na porta {creds.port}…")
     async with aiohttp.ClientSession(
         auth=aiohttp.BasicAuth("riot", creds.password), connector=aiohttp.TCPConnector(ssl=False)
@@ -53,12 +58,6 @@ async def main(all_events: bool) -> None:
                     continue
                 print(f"{time.strftime('%H:%M:%S')} {payload.get('eventType'):7} {uri}")
                 save(uri, payload.get("eventType", ""), payload.get("data"))
-
-
-def save(uri: str, kind: str, data) -> None:
-    name = uri.strip("/").replace("/", "_") or "root"
-    path = OUT / f"{time.strftime('%Y%m%d-%H%M%S')}-{int(time.time() * 1000) % 1000:03d}-{name}-{kind}.json"
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":

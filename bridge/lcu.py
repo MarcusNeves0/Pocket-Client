@@ -16,6 +16,7 @@ from pathlib import Path
 import aiohttp
 import psutil
 
+from .recorder import Recorder
 from .state import WATCHED_URIS, BridgeState
 
 log = logging.getLogger(__name__)
@@ -81,8 +82,9 @@ def event_name(uri: str) -> str:
 class LcuClient:
     """Fonte real de eventos do LoL. Mesma interface do mock (run/accept/decline)."""
 
-    def __init__(self, state: BridgeState) -> None:
+    def __init__(self, state: BridgeState, recorder: Recorder | None = None) -> None:
         self.state = state
+        self.recorder = recorder
         self._session: aiohttp.ClientSession | None = None
         self._creds: Credentials | None = None
 
@@ -133,7 +135,10 @@ class LcuClient:
 
                 # Snapshot inicial: os eventos só chegam quando algo muda.
                 for uri in WATCHED_URIS:
-                    await self.state.handle_lcu_event(uri, await self.request("GET", uri))
+                    data = await self.request("GET", uri)
+                    if self.recorder:
+                        self.recorder.save(uri, "GET", data)
+                    await self.state.handle_lcu_event(uri, data)
 
                 async for msg in ws:
                     if msg.type != aiohttp.WSMsgType.TEXT or not msg.data:
@@ -144,6 +149,9 @@ class LcuClient:
                         continue
                     if opcode != 8:
                         continue
+                    if self.recorder:
+                        self.recorder.save(payload.get("uri", ""), payload.get("eventType", ""),
+                                           payload.get("data"))
                     data = None if payload.get("eventType") == "Delete" else payload.get("data")
                     await self.state.handle_lcu_event(payload.get("uri", ""), data)
 

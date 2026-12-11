@@ -1,72 +1,120 @@
 # Pocket Client
 
-Aceite partidas do LoL pelo celular. Uma ponte em Python roda no PC, conversa com o cliente do
-League of Legends (LCU) e serve uma página web (PWA) para o celular na mesma rede Wi-Fi.
+Aceite partidas do LoL pelo celular. Um programa roda no PC, conversa com o cliente do
+League of Legends e mostra uma página no celular, na mesma rede Wi-Fi.
 
 O plano completo está em [plano-app-fila-lol.md](plano-app-fila-lol.md).
 
-## Status
+---
 
-| Fase | Situação |
+## Como usar (sem linha de comando)
+
+Você recebe uma pasta com 3 arquivos:
+
+| Arquivo | Para quê |
 |---|---|
-| 0. Exploração | `scripts/explore_lcu.py` pronto; falta gravar JSONs reais numa fila |
-| 1. MVP local | Ponte + WebSocket + token + telas (fila, aceitar, seleção) + modo mock |
-| 2. Polimento | Parcial: ícones/nomes, hover, vibração, reconexão |
-| 3. Distribuição | `scripts/build.bat` inicial; atualizador ainda não |
-| 4. VALORANT | Só a tela e uma loja falsa no mock |
+| `PocketClient.exe` | Uso normal |
+| `PocketClient-Gravar.bat` | Igual ao normal, mas também grava os eventos do LoL (para testes) |
+| `PocketClient-Simular.bat` | Simula uma fila sem precisar do LoL aberto (para testar o celular) |
 
-## Rodando
+1. **Abra o LoL** e faça login.
+2. **Dê dois cliques em `PocketClient.exe`.**
+   - Se aparecer "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
+     Isso acontece porque o programa não tem assinatura digital paga.
+   - Se o Windows perguntar sobre o firewall, marque **Redes privadas** e clique em **Permitir**.
+3. Abre uma janela preta (deixe aberta) e uma **imagem com o QR code**.
+4. **No celular** (no mesmo Wi-Fi do PC), aponte a câmera para o QR e abra o link.
+5. Pronto. Quando a partida for encontrada, aparece o botão **ACEITAR** no celular.
+
+Para fechar, feche a janela preta.
+
+**Dica:** no celular, use "Adicionar à tela inicial". O atalho continua funcionando nas próximas vezes,
+desde que o programa esteja aberto no PC.
+
+### Se o celular não abrir a página
+
+- Confira se o celular está no **mesmo Wi-Fi** do PC (não no 4G, e não numa rede de visitantes).
+- No Windows, a rede do PC precisa estar como **Privada**: Configurações → Rede e Internet → Wi-Fi
+  (ou Ethernet) → clique na rede → Tipo de perfil de rede → **Privada**.
+- Se apareceu "Acesso negado", escaneie o QR de novo (o link tem uma senha).
+
+---
+
+## Validando com o LoL (Fase 0)
+
+1. Abra o LoL.
+2. Dois cliques em **`PocketClient-Gravar.bat`** e escaneie o QR com o celular.
+3. Jogue uma fila **Alternada (Draft)**, que tem bans e picks em ordem, e confira:
+
+| Momento | O que conferir no celular |
+|---|---|
+| Cliente aberto | Cartão com "Cliente aberto" e "Conectado como Nome#TAG" |
+| Na fila | O cronômetro anda e o tempo estimado aparece |
+| Partida encontrada | O overlay aparece e vibra (Android). **O número regressivo bate com o do cliente?** |
+| Aceitar | Aceite pelo celular. O cliente do PC deve marcar como aceito |
+| Seleção | Bans no topo, destaque em quem está escolhendo, hover transparente do seu time, "(você)", timer igual ao do cliente |
+| Em partida | "Partida em andamento" |
+| Fechar e reabrir o cliente | O celular mostra "Aguardando o LoL" e depois reconecta sozinho |
+
+4. Feche a janela preta. As gravações ficam em `%APPDATA%\PocketClient\recordings`
+   (cole esse caminho na barra do Explorador de Arquivos). Elas têm o seu nome de invocador.
+
+Recusar pelo celular também funciona, mas dá penalidade de fila.
+
+---
+
+## Para desenvolvedores
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\pip install -r requirements-dev.txt
 ```
 
-Com o LoL aberto:
+| Comando | O que faz |
+|---|---|
+| `.venv\Scripts\python -m bridge` | Ponte normal (precisa do LoL aberto) |
+| `.venv\Scripts\python -m bridge --mock` | Simula fila → partida encontrada → seleção |
+| `.venv\Scripts\python -m bridge --record` | Ponte + grava os eventos em `%APPDATA%\PocketClient\recordings` |
+| `.venv\Scripts\python -m pytest` | Testes |
+| `scripts\build.bat` | Gera `dist\` com o `.exe` e os dois `.bat` |
+| `.venv\Scripts\python scripts\explore_lcu.py --all` | Loga **todos** os eventos da LCU, não só os usados |
 
-```powershell
-.venv\Scripts\python -m bridge
-```
+Outras opções da ponte: `--port N`, `--no-qr`, `--no-open`, `-v`.
 
-Sem o LoL (simula fila → partida encontrada → seleção de campeões):
+### Status
 
-```powershell
-.venv\Scripts\python -m bridge --mock
-```
+| Fase | Situação |
+|---|---|
+| 0. Exploração | Gravação pronta (`--record`); falta gravar uma fila real |
+| 1. MVP local | Ponte + WebSocket + token + telas (fila, aceitar, seleção) + modo mock |
+| 2. Polimento | Parcial: ícones/nomes, hover, vibração, reconexão |
+| 3. Distribuição | `.exe` com PyInstaller pronto; atualizador ainda não |
+| 4. VALORANT | Só a tela e uma loja falsa no mock |
 
-A ponte mostra um QR code e a URL `http://IP-DO-PC:8765/?t=TOKEN`. Abra no celular. Se o Windows
-perguntar sobre o firewall, permita em **Redes privadas**.
-
-Opções: `--port N`, `--no-qr`, `-v` (log detalhado).
-
-## Testes
-
-```powershell
-.venv\Scripts\python -m pytest
-```
-
-## Estrutura
+### Estrutura
 
 ```
 bridge/         ponte Python (python -m bridge)
   main.py       inicialização, QR, servidor
-  lcu.py        conexão com a LCU (lockfile/processo, WebSocket WAMP, reconexão)
+  lcu.py        conexão com a LCU (processo/lockfile, WebSocket WAMP, reconexão)
   state.py      estado + conversão LCU -> protocolo do celular
   server.py     aiohttp: interface estática + WebSocket, protegidos por token
+  recorder.py   gravação dos eventos (--record)
   champions.py  nomes dos campeões (Data Dragon) com cache
   config.py     token, porta, %APPDATA%\PocketClient
 web/            interface do celular (HTML/CSS/JS puro, sem build)
 mock/           simulador da LCU + fixtures
-scripts/        explore_lcu.py (Fase 0), build.bat (PyInstaller)
+scripts/        build.bat, explore_lcu.py, make_icon.py
 tests/          testes de state.py
 ```
 
-## Notas
+### Notas
 
 - **Não usa `lcu-driver`** (diferente do plano): ele controla o próprio event loop, o que atrapalha
-  rodar junto com o servidor aiohttp. A conexão com a LCU é feita direto em `lcu.py` (~150 linhas).
+  rodar junto com o servidor aiohttp. A conexão com a LCU é feita direto em `lcu.py`.
 - **Login**: nenhum. Usa a sessão aberta do cliente; a senha do lockfile nunca sai do PC.
 - **Segurança**: sem o token (na URL do QR ou no cookie salvo), a página e o WebSocket respondem 403.
   O celular só pode aceitar ou recusar; nada é repassado para a LCU além disso.
 - O campo `timer` do ready check é tratado como tempo decorrido (12 s no total). Conferir com uma
-  gravação real da Fase 0.
+  gravação real.
+- `dist\` não vai para o git. Para distribuir, a ideia é publicar o `.exe` nas Releases do GitHub (Fase 3).
