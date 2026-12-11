@@ -1,7 +1,8 @@
-"""Ícones dos jogos, lidos da instalação local da Riot (nada de arte da Riot no repositório).
+"""Ícones dos jogos.
 
-O Riot Client guarda o ícone de cada jogo instalado em
-C:\\ProgramData\\Riot Games\\Metadata\\<produto>.<patchline>\\<produto>.<patchline>.ico
+1. Se o jogo estiver instalado, usa o ícone que o Riot Client guarda em
+   C:\\ProgramData\\Riot Games\\Metadata\\<produto>.<patchline>\\<produto>.<patchline>.ico
+2. Se não, usa a reserva em web/icons/games/<jogo>.png (quando existir).
 """
 from __future__ import annotations
 
@@ -10,6 +11,8 @@ import os
 from pathlib import Path
 
 from PIL import Image
+
+from .config import bundled_web_dir
 
 METADATA = Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Riot Games" / "Metadata"
 PRODUCTS = {"lol": "league_of_legends", "valorant": "valorant"}
@@ -29,13 +32,24 @@ def find_icon(game: str) -> Path | None:
     return None
 
 
+def fallback_icon(game: str) -> Path | None:
+    if game not in PRODUCTS:
+        return None
+    path = bundled_web_dir() / "icons" / "games" / f"{game}.png"
+    return path if path.is_file() else None
+
+
 def icon_png(game: str) -> bytes | None:
-    """PNG no maior tamanho que o .ico tiver. Só guarda em cache quando acha."""
+    """PNG do ícone local (maior tamanho do .ico) ou da reserva. Só guarda em cache quando acha."""
     if game in _cache:
         return _cache[game]
     path = find_icon(game)
     if not path:
-        return None
+        fallback = fallback_icon(game)
+        if not fallback:
+            return None
+        _cache[game] = fallback.read_bytes()
+        return _cache[game]
     try:
         with Image.open(path) as im:
             sizes = im.info.get("sizes")
@@ -51,4 +65,5 @@ def icon_png(game: str) -> bytes | None:
 
 
 def available() -> dict:
-    return {"type": "gameIcons", **{game: find_icon(game) is not None for game in PRODUCTS}}
+    return {"type": "gameIcons",
+            **{game: bool(find_icon(game) or fallback_icon(game)) for game in PRODUCTS}}

@@ -122,7 +122,8 @@ tests/          testes de state.py
   gravação real.
 - **Ícones dos jogos**: a ponte lê os `.ico` que o Riot Client guarda em
   `C:\ProgramData\Riot Games\Metadata` e serve em `/game-icon/lol.png` e `/game-icon/valorant.png`.
-  Nenhuma arte da Riot fica no repositório; sem o jogo instalado, o celular mostra um emblema genérico.
+  Sem o jogo instalado, usa a reserva em `web/icons/games/<jogo>.png` (hoje só a do VALORANT);
+  sem nenhuma das duas, o celular mostra um emblema genérico.
 - `dist\` não vai para o git. Para distribuir, a ideia é publicar o `.exe` nas Releases do GitHub (Fase 3).
 
 ---
