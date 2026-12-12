@@ -1,7 +1,8 @@
 """Simulador da LCU: Lobby -> Matchmaking -> ReadyCheck -> ChampSelect -> InProgress -> ...
 
 Gera payloads no mesmo formato da LCU e passa por BridgeState.handle_lcu_event, então a
-conversão de state.py também é exercitada. Serve também uma loja falsa do VALORANT.
+conversão de state.py também é exercitada. Serve também uma loja falsa do VALORANT
+(com loja noturna) e uma "Sua Loja" falsa do LoL.
 
 Quando houver gravações reais da Fase 0 (scripts/explore_lcu.py), dá para trocar os
 payloads inventados aqui pelos gravados.
@@ -21,6 +22,7 @@ from bridge.state import (
     URI_SEARCH,
     URI_SUMMONER,
     BridgeState,
+    convert_lol_shop,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -70,6 +72,8 @@ class MockLcu:
         await self.emit(URI_SUMMONER, load_fixture("summoner.json"))
         store = load_fixture("valorant_store.json")
         await self.state.set_valorant_store(store)
+        shop = load_fixture("lol_yourshop.json")
+        await self.state.set_lol_shop(convert_lol_shop(shop["status"], shop["offers"]))
 
         while True:
             await self.emit(URI_PHASE, "Lobby")

@@ -21,7 +21,7 @@ const RATE_MAX_FAILURES = 10;
 const MAX_DEVICES = 20;
 const PHONE_COMMANDS = new Set(["accept", "decline"]);
 // Último valor de cada tipo, para o celular abrir já com o estado atual.
-const CACHED = ["status", "phase", "champions", "gameIcons", "valorantStore", "queue", "readyCheck", "champSelect"];
+const CACHED = ["status", "phase", "champions", "gameIcons", "valorantStore", "lolShop", "queue", "readyCheck", "champSelect"];
 const CLEARED_BY_PHASE = { queue: "Matchmaking", readyCheck: "ReadyCheck", champSelect: "ChampSelect" };
 
 const json = (data, status = 200) =>

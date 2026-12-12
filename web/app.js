@@ -68,6 +68,7 @@ const S = {
   champSelect: null,  // + receivedAt, totalMs
   champions: { names: {}, aliases: {}, version: null },
   valorantStore: null, // + receivedAt
+  lolShop: null,       // "Sua Loja" do LoL, quando o evento está aberto
   gameIcons: { lol: false, valorant: false },
 };
 
@@ -197,6 +198,7 @@ function onMessage(m) {
       S.champions = { names: m.names || {}, aliases: m.aliases || {}, version: m.version };
       break;
     case "valorantStore": S.valorantStore = { ...m, receivedAt: now }; break;
+    case "lolShop": S.lolShop = m.active ? m : null; break;
     case "gameIcons": S.gameIcons = { lol: !!m.lol, valorant: !!m.valorant, images: m.images || {} }; break;
     case "bridge": S.bridgeOnline = !!m.online; break;
     default: return;
@@ -315,9 +317,10 @@ function gameEmblem(game, fallback) {
 function renderHome() {
   const icon = profileIcon();
   const name = S.status.summoner;
-  const lol = S.status.lol
+  let lol = S.status.lol
     ? `<span class="chip ok"><i></i>Cliente aberto</span>`
     : `<span class="chip"><i></i>Cliente fechado</span>`;
+  if (lolShop()) lol += `<span class="chip shop"><i></i>Sua Loja aberta</span>`;
   const vs = S.valorantStore;
   let val = `<span class="chip"><i></i>Riot Client fechado</span>`;
   if (vs && vs.error) val = `<span class="chip warn"><i></i>Loja indisponível</span>`;
@@ -326,6 +329,7 @@ function renderHome() {
       ? `<span class="chip ok"><i></i>Loja disponível</span>`
       : `<span class="chip warn"><i></i>Loja de hoje salva</span>`;
   }
+  if (nightMarket()) val += `<span class="chip night"><i></i>Loja noturna aberta</span>`;
   return `
     <div class="hello">
       <div class="avatar">${icon ? `<img src="${icon}" alt="">` : I.user}</div>
@@ -393,6 +397,13 @@ function renderPair() {
 }
 
 function renderLol() {
+  const main = renderLolMain();
+  // A Sua Loja salva aparece até com o LoL fechado.
+  const showShop = pcOnline() && !["ChampSelect", "ReadyCheck"].includes(S.phase);
+  return showShop ? main + renderLolShop() : main;
+}
+
+function renderLolMain() {
   if (!S.connected) return hero("wifi", "Conectando", MODE === "local" ? "Procurando o PC…" : "Conectando…",
     MODE === "local" ? "Confira se o Pocket Client está aberto no computador." : "Confira a internet do celular.", { dots: true });
   if (!pcOnline()) return hero("plug", "PC desligado", "Abra o Pocket Client no PC", "Assim que ele abrir, o celular conecta sozinho. Não precisa digitar o código de novo.", { dots: true });
@@ -480,8 +491,9 @@ function renderChampSelect() {
 function renderValorant() {
   const st = S.valorantStore;
   if (!st || st.closed) return hero("plug", "Loja do dia", "Riot Client fechado",
-    "Abra o Riot Client no PC (não precisa abrir o jogo). Depois a loja fica salva até o fim do dia.");
-  if (st.error) return hero("alert", "Loja do dia", "Não deu para ler a loja", "A Riot mudou algo. Aguarde uma atualização do Pocket Client.");
+    "Abra o Riot Client no PC (não precisa abrir o jogo). Depois a loja fica salva até o fim do dia.") + renderNightMarket();
+  if (st.error) return hero("alert", "Loja do dia", "Não deu para ler a loja",
+    "A Riot mudou algo. Aguarde uma atualização do Pocket Client.") + renderNightMarket();
 
   const saved = st.source === "cache" && st.savedAt
     ? `<span class="chip warn"><i></i>Salva às ${esc(new Date(st.savedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }))}</span>`
@@ -500,7 +512,121 @@ function renderValorant() {
       <div class="eyebrow">Próxima loja em</div>
       <div class="count num" data-tick="store">--:--:--</div>
     </section>
-    <div class="skins">${skins}</div>`;
+    <div class="skins">${skins}</div>
+    ${renderNightMarket()}`;
+}
+
+// ---------------------------------------------------------------- "Sua Loja" (LoL)
+
+const ysRevealed = new Set(JSON.parse(localStorage.getItem("ysRevealed") || "[]"));
+
+function lolShop() {
+  const sh = S.lolShop;
+  return sh && sh.active && (!sh.endsAt || sh.endsAt > Date.now()) ? sh : null;
+}
+
+function revealYs(id) {
+  if (id === "*") lolShop()?.offers.forEach((o) => o.skinName && ysRevealed.add(o.id));
+  else ysRevealed.add(id);
+  localStorage.setItem("ysRevealed", JSON.stringify([...ysRevealed].slice(-60)));
+  render();
+}
+
+function skinArt(o) {
+  const alias = S.champions.aliases[String(o.championId)];
+  if (!alias || !o.skinId) return "";
+  return `${DDRAGON}/img/champion/centered/${alias}_${o.skinId % 1000}.jpg`;
+}
+
+function renderLolShop() {
+  const sh = lolShop();
+  if (!sh) return "";
+  const isHidden = (o) => !o.revealed && !ysRevealed.has(o.id);
+  const canReveal = sh.offers.some((o) => isHidden(o) && o.skinName);
+  const cards = sh.offers.map((o) => {
+    if (isHidden(o)) {
+      return o.skinName
+        ? `<button class="ys-card hidden" onclick="revealYs('${esc(o.id)}')" aria-label="Revelar oferta">
+             <span class="ys-q">?</span><span class="ys-tap">Toque para revelar</span></button>`
+        : `<div class="ys-card hidden"><span class="ys-q">?</span><span class="ys-tap">Revele no cliente do LoL</span></div>`;
+    }
+    const art = skinArt(o);
+    return `
+      <div class="ys-card${o.owned ? " owned" : ""}">
+        ${art ? `<img class="ys-art" src="${art}" alt="" loading="lazy">` : ""}
+        <div class="ys-shade"></div>
+        ${o.discount ? `<span class="ys-off">-${o.discount}%</span>` : ""}
+        <div class="ys-info">
+          <div class="ys-name">${esc(o.skinName)}</div>
+          ${o.owned ? `<div class="ys-owned">Você já tem</div>`
+            : `<div class="ys-prices"><s>${Number(o.originalPrice).toLocaleString("pt-BR")}</s>
+                 <span class="rp">${Number(o.price).toLocaleString("pt-BR")} RP</span></div>`}
+        </div>
+      </div>`;
+  }).join("");
+  return `
+    <section class="ys">
+      <div class="ys-head">
+        <div>
+          <div class="eyebrow">${esc(sh.name && !/^YS/i.test(sh.name) ? sh.name : "Sua Loja")}</div>
+          ${sh.endsAt ? `<div class="ys-left">Acaba em <b class="num" data-tick="ys">--</b></div>` : ""}
+          ${sh.source === "cache" && sh.savedAt ? `<div class="ys-saved">Salva às ${esc(new Date(sh.savedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }))} · abra o LoL para atualizar</div>` : ""}
+        </div>
+        ${canReveal ? `<button class="ys-all" onclick="revealYs('*')">Revelar todas</button>` : ""}
+      </div>
+      <div class="ys-grid">${cards}</div>
+      <p class="ys-note">Revelar aqui não vira as cartas no cliente.</p>
+    </section>`;
+}
+
+// ---------------------------------------------------------------- loja noturna (VALORANT)
+
+const revealed = new Set(JSON.parse(localStorage.getItem("nmRevealed") || "[]"));
+
+function nightMarket() {
+  const nm = S.valorantStore?.nightMarket;
+  return nm && nm.expiresAt > Date.now() ? nm : null;
+}
+
+function revealOffer(uuid) {
+  if (uuid === "*") nightMarket()?.offers.forEach((o) => revealed.add(o.uuid));
+  else revealed.add(uuid);
+  localStorage.setItem("nmRevealed", JSON.stringify([...revealed].slice(-60)));
+  render();
+}
+
+function renderNightMarket() {
+  const nm = nightMarket();
+  if (!nm) return "";
+  const hidden = nm.offers.filter((o) => !o.seen && !revealed.has(o.uuid)).length;
+  const cards = nm.offers.map((o) => {
+    if (!o.seen && !revealed.has(o.uuid)) {
+      return `
+        <button class="nm-card hidden" onclick="revealOffer('${esc(o.uuid)}')" aria-label="Revelar oferta">
+          <span class="nm-q">?</span><span class="nm-tap">Toque para revelar</span>
+        </button>`;
+    }
+    return `
+      <div class="nm-card">
+        <span class="nm-off">-${o.discount}%</span>
+        <div class="nm-art">${o.image ? `<img src="${esc(o.image)}" alt="" loading="lazy">` : ""}</div>
+        <div class="nm-name">${esc(o.name)}</div>
+        <div class="nm-prices"><s>${Number(o.basePrice).toLocaleString("pt-BR")}</s>
+          <span class="price"><i>VP</i>${Number(o.price).toLocaleString("pt-BR")}</span></div>
+      </div>`;
+  }).join("");
+  return `
+    <section class="nm">
+      <div class="nm-head">
+        <div>
+          <div class="eyebrow">Loja noturna</div>
+          <div class="nm-left">Acaba em <b class="num" data-tick="night">--</b></div>
+        </div>
+        ${hidden ? `<button class="nm-all" onclick="revealOffer('*')">Revelar todas</button>` : ""}
+      </div>
+      <div class="nm-grid">${cards}</div>
+      <p class="nm-note">Revelar aqui não vira as cartas no jogo.</p>
+    </section>`;
 }
 
 // ---------------------------------------------------------------- partida encontrada (overlay)
@@ -537,6 +663,12 @@ document.getElementById("decline").onclick = () => send({ type: "decline" });
 
 // ---------------------------------------------------------------- contadores locais
 
+function daysLeft(endMs) {
+  const left = Math.max(0, (endMs - Date.now()) / 1000);
+  const days = Math.floor(left / 86400);
+  return (days ? `${days}d ` : "") + hhmmss(left % 86400);
+}
+
 // expiresAt é absoluto (vale mesmo para a loja guardada na nuvem); a fixture do mock só tem expiresInSec.
 function storeSecondsLeft(st) {
   const left = st.expiresAt ? (st.expiresAt - Date.now()) / 1000 : st.expiresInSec - elapsed(st);
@@ -566,6 +698,10 @@ function tick() {
   }
 
   if (S.valorantStore?.skins) text("store", hhmmss(storeSecondsLeft(S.valorantStore)));
+  const nm = nightMarket();
+  if (nm) text("night", daysLeft(nm.expiresAt));
+  const ys = lolShop();
+  if (ys?.endsAt) text("ys", daysLeft(ys.endsAt));
 
   if (S.readyCheck) {
     const left = Math.max(0, S.readyCheck.timer - elapsed(S.readyCheck));

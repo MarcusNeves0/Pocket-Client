@@ -79,7 +79,7 @@ def watcher(tmp_path, monkeypatch):
         w.calls += 1
         if w.fail:
             raise valorant.StoreError("HTTP 400")
-        return {"account": valorant.account_id(tokens.puuid), "savedAt": "2026-12-11T20:00:00",
+        return {"version": valorant.CACHE_VERSION, "account": valorant.account_id(tokens.puuid), "savedAt": "2026-12-11T20:00:00",
                 "expiresAt": 1000.0 + 3600, "skins": [{"uuid": "a", "name": "Vandal", "priceVP": 1775, "image": ""}]}
 
     monkeypatch.setattr(riotclient, "get_tokens", get_tokens)
@@ -122,3 +122,54 @@ async def test_error_waits_before_retrying(watcher):
     watcher.fail = False
     await watcher.check(now=1000 + ValorantWatcher.RETRY_SECONDS)
     assert watcher.calls == 2 and watcher.sent[-1]["source"] == "live"
+
+
+NIGHT = {
+    "BonusStore": {
+        "BonusStoreOffers": [{
+            "BonusOfferID": "x",
+            "Offer": {"OfferID": "s1", "Cost": {VP: 1775}, "Rewards": [{"ItemTypeID": "t", "ItemID": "s1"}]},
+            "DiscountPercent": 26, "DiscountCosts": {VP: 1314}, "IsSeen": False,
+        }],
+        "BonusStoreRemainingDurationInSeconds": 86400,
+    }
+}
+
+
+def test_parse_night_market():
+    offers, remaining = valorant.parse_night_market(NIGHT)
+    assert offers == [{"uuid": "s1", "basePrice": 1775, "price": 1314, "discount": 26, "seen": False}]
+    assert remaining == 86400
+    assert valorant.parse_night_market({"BonusStore": None}) is None
+    assert valorant.parse_night_market({}) is None
+
+
+def test_store_message_hides_expired_night_market():
+    store = {"savedAt": "x", "expiresAt": 5000.0, "skins": [{"uuid": "a"}],
+             "nightMarket": {"expiresAt": 2000.0, "offers": [{"uuid": "s1"}]}}
+    msg = valorant.store_message(store, "live", now=1000)
+    assert msg["nightMarket"]["expiresAt"] == 2_000_000 and msg["nightMarket"]["offers"]
+    assert "nightMarket" not in valorant.store_message(store, "cache", now=3000)
+
+
+def test_old_cache_version_is_refetched(tmp_path):
+    path = tmp_path / "store.json"
+    path.write_text(json.dumps({"account": "a", "savedAt": "x", "expiresAt": 9e12, "skins": [{"uuid": "a"}]}),
+                    encoding="utf-8")
+    assert ValorantWatcher(BridgeState(), cache_path=path, catalog=object()).store is None
+
+
+async def test_night_market_outlives_daily_store(watcher, monkeypatch):
+    async def fetch_with_night(session, creds, tokens, catalog):
+        return {"version": valorant.CACHE_VERSION, "account": valorant.account_id(tokens.puuid),
+                "savedAt": "x", "expiresAt": 1000.0 + 3600, "skins": [{"uuid": "a", "name": "Vandal"}],
+                "nightMarket": {"expiresAt": 1000.0 + 86400, "offers": [{"uuid": "n1", "name": "Ghost"}]}}
+
+    monkeypatch.setattr(valorant, "fetch_store", fetch_with_night)
+    await watcher.check(now=1000)
+    assert watcher.sent[-1]["nightMarket"]["offers"][0]["name"] == "Ghost"
+    watcher.riot_open = False
+    await watcher.check(now=1000 + 7200)  # loja do dia vencida, noturna ainda vale
+    assert watcher.sent[-1]["closed"] and watcher.sent[-1]["nightMarket"]
+    await watcher.check(now=1000 + 86401)  # noturna acabou
+    assert watcher.sent[-1] == valorant.CLOSED

@@ -1,0 +1,12 @@
+{
+  "_comment": "Sua Loja inventada para o modo simulado (formato de /lol-yourshop/v1/status e /offers)",
+  "status": { "hubEnabled": true, "name": "Sua Loja (teste)", "startTime": "2026-12-01T18:00:00Z", "endTime": "2027-01-05T18:00:00Z" },
+  "offers": [
+    { "id": "mock-ys-1", "originalPrice": 1350, "discountPrice": 540, "type": "SKIN", "skinName": "Ahri Dinastia", "championId": 103, "skinId": 103001, "owned": false, "revealed": true, "purchasing": false, "expirationDate": "2027-01-05T18:00:00Z" },
+    { "id": "mock-ys-2", "originalPrice": 975, "discountPrice": 341, "type": "SKIN", "skinName": "Jinx Mafiosa", "championId": 222, "skinId": 222001, "owned": false, "revealed": true, "purchasing": false, "expirationDate": "2027-01-05T18:00:00Z" },
+    { "id": "mock-ys-3", "originalPrice": 1350, "discountPrice": 675, "type": "SKIN", "skinName": "Yasuo Faroeste", "championId": 157, "skinId": 157001, "owned": true, "revealed": true, "purchasing": false, "expirationDate": "2027-01-05T18:00:00Z" },
+    { "id": "mock-ys-4", "originalPrice": 1820, "discountPrice": 728, "type": "SKIN", "skinName": "Lux Elementalista (teste)", "championId": 99, "skinId": 99007, "owned": false, "revealed": false, "purchasing": false, "expirationDate": "2027-01-05T18:00:00Z" },
+    { "id": "mock-ys-5", "originalPrice": 975, "discountPrice": 390, "type": "SKIN", "skinName": "Garen Comando", "championId": 86, "skinId": 86003, "owned": false, "revealed": false, "purchasing": false, "expirationDate": "2027-01-05T18:00:00Z" },
+    { "id": "mock-ys-6", "originalPrice": 750, "discountPrice": 0, "type": "SKIN", "skinName": "", "championId": 0, "skinId": 0, "owned": false, "revealed": false, "purchasing": false, "expirationDate": "2027-01-05T18:00:00Z" }
+  ]
+}

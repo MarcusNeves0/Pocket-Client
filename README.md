@@ -38,7 +38,12 @@ completa:
    toque em **Compartilhar → Adicionar à Tela de Início**.
 
 **Loja do VALORANT:** basta o **Riot Client** aberto e logado no PC (não precisa abrir o jogo). A loja
-fica salva e aparece no celular mesmo depois de fechar o Riot Client, até o reset do dia.
+fica salva e aparece no celular mesmo depois de fechar o Riot Client, até o reset do dia. Quando a
+**loja noturna** estiver aberta, ela aparece embaixo, com as cartas para revelar, e fica salva até acabar.
+
+**"Sua Loja" do LoL:** nas semanas do evento, aparece na aba do LoL com as ofertas, os descontos e as
+cartas para revelar. Precisa do cliente do LoL aberto uma vez; depois fica salva ("salva às…") até o
+evento acabar. Revelar no celular não vira as cartas no jogo.
 
 Pronto. Das próximas vezes é só abrir o app: ele conecta sozinho quando o Pocket Client estiver aberto
 no PC, **até no 4G**. Quando a partida for encontrada, aparece o botão **ACEITAR** (e o Android vibra).
@@ -100,6 +105,17 @@ Outras opções da ponte: `--port N`, `--no-qr`, `--open`/`--no-open` (painel do
 
 O painel do PC fica em `http://127.0.0.1:8765/pc` e só responde para o próprio PC.
 
+### "Sua Loja" do LoL (`bridge/lcu.py`)
+
+- `GET /lol-yourshop/v1/status` (também por evento) diz se o evento está aberto (`hubEnabled`).
+  Aberto: `GET /lol-yourshop/v1/offers`, de novo a cada 5 min (revelar no cliente não gera evento).
+- Só leitura: o programa nunca chama `POST .../reveal` nem `.../purchase`.
+- Fica salva em `%APPDATA%\PocketClient\lol-yourshop.json` até o fim do evento (ou até o cliente dizer
+  que acabou), e aparece no celular com o LoL fechado.
+- A primeira resposta real é gravada em `%APPDATA%\PocketClient\recordings\lol-yourshop-*.json`,
+  para conferir o formato quando o evento abrir (o formato veio da documentação do próprio cliente,
+  `/help`; ainda sem um evento real para testar).
+
 ### Loja do VALORANT (`bridge/valorant.py`)
 
 ⚠️ Não oficial: a loja vem de uma API interna dos servidores do VALORANT, mapeada pela comunidade
@@ -107,7 +123,8 @@ O painel do PC fica em `http://127.0.0.1:8765/pc` e só responde para o próprio
 
 - Tokens da conta logada: `GET https://127.0.0.1:{porta}/entitlements/v1/token` (lockfile do Riot Client).
 - Região: `/riotclient/region-locale` (ex.: `BR1` → shard `na`), com o `ShooterGame.log` como reserva.
-- Loja: `POST https://pd.{shard}.a.pvp.net/store/v3/storefront/{puuid}`; nomes e imagens em pt-BR pelo
+- Loja: `POST https://pd.{shard}.a.pvp.net/store/v3/storefront/{puuid}` (loja do dia + `BonusStore`, a
+  loja noturna); nomes e imagens em pt-BR pelo
   `valorant-api.com` (cache em `%APPDATA%\PocketClient\valorant-skins-pt-BR.json`).
 - Busca uma vez por dia (e de novo no reset); depois de erro espera 5 min. A loja fica em
   `%APPDATA%\PocketClient\valorant-store.json`.
@@ -143,7 +160,8 @@ pasta `web/` (o que não deve ir para lá fica em `web/.assetsignore`).
 | 2. Polimento | Parcial: ícones/nomes, hover, vibração, reconexão |
 | 3. Distribuição | `.exe` com PyInstaller pronto; atualizador ainda não |
 | Futura (adiantada) | Ponte na Cloudflare: código de pareamento, app instalável, funciona no 4G |
-| 4. VALORANT | Loja do dia real (só leitura), com cache diário; loja noturna ainda não |
+| 4. VALORANT | Loja do dia e loja noturna reais (só leitura), com cache diário |
+| Extra | "Sua Loja" do LoL (só leitura), aparece sozinha quando o evento abre |
 
 ### Estrutura
 

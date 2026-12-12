@@ -8,6 +8,7 @@ Fluxo:
   valorant-api.com        -> versão do cliente (header obrigatório) e nome/imagem das skins
   pd.{shard}.a.pvp.net    -> POST /store/v3/storefront/{puuid}
 
+Também lê a loja noturna (BonusStore), que vem na mesma resposta quando está aberta.
 Os tokens nunca saem do PC. Para o celular (e a nuvem) vão só nomes, preços e imagens.
 A loja fica salva em %APPDATA%\\PocketClient\\valorant-store.json para aparecer mesmo com o
 Riot Client fechado, até o reset do dia.
@@ -53,6 +54,7 @@ SHARD_BY_REGION = {
 }
 
 HTTP_TIMEOUT = aiohttp.ClientTimeout(total=15)
+CACHE_VERSION = 2  # 2: inclui a loja noturna
 
 
 class StoreError(Exception):
@@ -102,21 +104,55 @@ def parse_storefront(data: dict[str, Any]) -> tuple[list[tuple[str, int]], int]:
     return items, remaining
 
 
+def parse_night_market(data: dict[str, Any]) -> tuple[list[dict[str, Any]], int] | None:
+    """Loja noturna (BonusStore) -> ([ofertas], segundos até acabar), ou None se fechada."""
+    bonus = data.get("BonusStore") or {}
+    offers = bonus.get("BonusStoreOffers") or []
+    remaining = int(bonus.get("BonusStoreRemainingDurationInSeconds") or 0)
+    if not offers or remaining <= 0:
+        return None
+    items = []
+    for o in offers:
+        offer = o.get("Offer") or {}
+        rewards = offer.get("Rewards") or [{}]
+        uuid = rewards[0].get("ItemID") or offer.get("OfferID")
+        if not uuid:
+            continue
+        items.append({
+            "uuid": uuid,
+            "basePrice": int((offer.get("Cost") or {}).get(VP) or 0),
+            "price": int((o.get("DiscountCosts") or {}).get(VP) or 0),
+            "discount": int(o.get("DiscountPercent") or 0),
+            "seen": bool(o.get("IsSeen")),
+        })
+    return (items, remaining) if items else None
+
+
 def account_id(puuid: str) -> str:
     """Identifica a conta no cache sem guardar o PUUID em texto puro."""
     return hashlib.sha256(puuid.encode()).hexdigest()[:16]
 
 
-def store_message(store: dict[str, Any], source: str) -> dict[str, Any]:
+def store_message(store: dict[str, Any], source: str, now: float | None = None) -> dict[str, Any]:
+    now = time.time() if now is None else now
     expires_at = float(store["expiresAt"])
-    return {
+    msg = {
         "type": "valorantStore",
         "source": source,
         "savedAt": store["savedAt"],
         "expiresAt": int(expires_at * 1000),
-        "expiresInSec": max(0, int(expires_at - time.time())),
+        "expiresInSec": max(0, int(expires_at - now)),
         "skins": store["skins"],
     }
+    return with_night_market(msg, store, now)
+
+
+def with_night_market(msg: dict[str, Any], store: dict[str, Any] | None, now: float) -> dict[str, Any]:
+    """A loja noturna dura dias: segue aparecendo mesmo depois do reset da loja do dia."""
+    nm = (store or {}).get("nightMarket")
+    if nm and float(nm["expiresAt"]) > now:
+        msg = {**msg, "nightMarket": {"expiresAt": int(float(nm["expiresAt"]) * 1000), "offers": nm["offers"]}}
+    return msg
 
 
 CLOSED = {"type": "valorantStore", "closed": True}
@@ -199,12 +235,20 @@ async def fetch_store(session: aiohttp.ClientSession, creds: riotclient.Credenti
         info = await catalog.get(session, uuid)
         skins.append({"uuid": uuid, "name": info["name"], "priceVP": price, "image": info["image"]})
     now = time.time()
-    return {
+    store = {
+        "version": CACHE_VERSION,
         "account": account_id(tokens.puuid),
         "savedAt": datetime.now().isoformat(timespec="seconds"),
         "expiresAt": now + remaining,
         "skins": skins,
     }
+    night = parse_night_market(data)
+    if night:
+        offers, nm_remaining = night
+        for o in offers:
+            o.update(await catalog.get(session, o["uuid"]))
+        store["nightMarket"] = {"expiresAt": now + nm_remaining, "offers": offers}
+    return store
 
 
 # --------------------------------------------------------------------------- vigia
@@ -229,7 +273,8 @@ class ValorantWatcher:
     def _load_cache(self) -> dict[str, Any] | None:
         try:
             data = json.loads(self.cache_path.read_text(encoding="utf-8"))
-            return data if data.get("skins") and data.get("expiresAt") else None
+            ok = data.get("version") == CACHE_VERSION and data.get("skins") and data.get("expiresAt")
+            return data if ok else None  # cache de versão antiga: busca de novo
         except (OSError, ValueError):
             return None
 
@@ -250,15 +295,20 @@ class ValorantWatcher:
         self._published_key = key
         await self.state.set_valorant_store(msg)
 
-    async def _publish_store(self, source: str) -> None:
+    async def _publish_store(self, source: str, now: float) -> None:
         s = self.store
-        await self._publish((source, s["account"], s["expiresAt"]), store_message(s, source))
+        await self._publish((source, s["account"], s["expiresAt"], self._night_key(now)),
+                            store_message(s, source, now))
+
+    def _night_key(self, now: float) -> float | None:
+        nm = (self.store or {}).get("nightMarket")
+        return nm["expiresAt"] if nm and nm["expiresAt"] > now else None
 
     async def _publish_offline(self, now: float) -> None:
         if self._valid(now):
-            await self._publish_store("cache")
-        else:
-            await self._publish(("closed",), CLOSED)
+            await self._publish_store("cache", now)
+        else:  # loja do dia vencida: só a noturna (se ainda valer)
+            await self._publish(("closed", self._night_key(now)), with_night_market(CLOSED, self.store, now))
 
     # -- ciclo ---------------------------------------------------------------
     async def check(self, now: float | None = None) -> None:
@@ -276,7 +326,7 @@ class ValorantWatcher:
 
         account = account_id(tokens.puuid)
         if self._valid(now, account):  # já temos a loja de hoje desta conta
-            await self._publish_store("live")
+            await self._publish_store("live", now)
             return
         if now < self.retry_at:
             return
@@ -285,13 +335,16 @@ class ValorantWatcher:
         except (StoreError, aiohttp.ClientError, asyncio.TimeoutError, ValueError, KeyError) as e:
             self.retry_at = now + self.RETRY_SECONDS
             log.warning("Loja do VALORANT: %s", e)
-            await self._publish(("error", str(e)), {"type": "valorantStore", "error": str(e)})
+            msg = with_night_market({"type": "valorantStore", "error": str(e)}, self.store, now)
+            await self._publish(("error", str(e), self._night_key(now)), msg)
             return
         self.retry_at = 0.0
         self._save_cache()
         names = ", ".join(s["name"] for s in self.store["skins"])
         log.info("Loja do VALORANT atualizada: %s", names)
-        await self._publish_store("live")
+        if self.store.get("nightMarket"):
+            log.info("Loja noturna aberta: %d ofertas", len(self.store["nightMarket"]["offers"]))
+        await self._publish_store("live", now)
 
     async def run(self) -> None:
         async with aiohttp.ClientSession() as session:

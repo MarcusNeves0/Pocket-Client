@@ -6,6 +6,7 @@ guarda o último estado e avisa os inscritos (o servidor WebSocket) a cada mudan
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from typing import Any, Awaitable, Callable
 
 # O ready check recusa sozinho após ~12 s. O campo `timer` da LCU parece ser o tempo
@@ -19,6 +20,10 @@ URI_CHAMP_SELECT = "/lol-champ-select/v1/session"
 URI_SUMMONER = "/lol-summoner/v1/current-summoner"
 
 WATCHED_URIS = (URI_PHASE, URI_SEARCH, URI_READY_CHECK, URI_CHAMP_SELECT, URI_SUMMONER)
+# "Sua Loja" do LoL (evento de poucas semanas por ano). Só leitura: nunca revelar nem comprar.
+URI_YOURSHOP_STATUS = "/lol-yourshop/v1/status"
+URI_YOURSHOP_OFFERS = "/lol-yourshop/v1/offers"
+LOL_SHOP_CLOSED = {"type": "lolShop", "active": False}
 
 Message = dict[str, Any]
 
@@ -108,6 +113,39 @@ def convert_champ_select(s: dict | None) -> Message | None:
     }
 
 
+def _iso_ms(value: Any) -> int | None:
+    if not value:
+        return None
+    try:
+        return int(datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp() * 1000)
+    except ValueError:
+        return None
+
+
+def convert_lol_shop(status: Any, offers: Any) -> Message:
+    """/lol-yourshop/v1/status + /offers -> mensagem 'lolShop' do celular."""
+    if not isinstance(status, dict) or not status.get("hubEnabled") or not isinstance(offers, list) or not offers:
+        return dict(LOL_SHOP_CLOSED)
+    items = []
+    for o in offers:
+        original = int(o.get("originalPrice") or 0)
+        price = int(o.get("discountPrice") or 0)
+        items.append({
+            "id": str(o.get("id") or ""),
+            "skinName": o.get("skinName") or "",
+            "championId": o.get("championId"),
+            "skinId": o.get("skinId"),
+            "originalPrice": original,
+            "price": price,
+            "discount": round(100 * (1 - price / original)) if original and price else 0,
+            "owned": bool(o.get("owned")),
+            "revealed": bool(o.get("revealed")),
+            "expiresAt": _iso_ms(o.get("expirationDate")),
+        })
+    return {"type": "lolShop", "active": True, "name": status.get("name") or "",
+            "endsAt": _iso_ms(status.get("endTime")), "offers": items}
+
+
 # --------------------------------------------------------------------------- estado
 
 Listener = Callable[[Message], Awaitable[None]]
@@ -125,6 +163,7 @@ class BridgeState:
         self.champ_select: Message | None = None
         self.champions: Message | None = None
         self.valorant_store: Message | None = None
+        self.lol_shop: Message | None = None
         self.game_icons: Message | None = None
         self.relay: Message | None = None  # só para o painel do PC (não vai para a nuvem)
         self._listeners: set[Listener] = set()
@@ -149,7 +188,7 @@ class BridgeState:
     def snapshot(self) -> list[Message]:
         msgs: list[Message] = [self.status_message(), {"type": "phase", "phase": self.phase}]
         for m in (self.champions, self.game_icons, self.queue, self.ready_check, self.champ_select,
-                  self.valorant_store, self.relay):
+                  self.valorant_store, self.lol_shop, self.relay):
             if m:
                 msgs.append(m)
         return msgs
@@ -164,6 +203,9 @@ class BridgeState:
             self.queue = self.ready_check = self.champ_select = None
             self.phase = "None"
             await self._emit({"type": "phase", "phase": self.phase})
+            if self.lol_shop and self.lol_shop.get("active"):
+                # A Sua Loja continua valendo com o LoL fechado: fica como "salva".
+                await self.set_lol_shop({**self.lol_shop, "source": "cache"})
         await self._emit(self.status_message())
 
     async def set_champions(self, msg: Message) -> None:
@@ -176,6 +218,10 @@ class BridgeState:
 
     async def set_relay(self, msg: Message) -> None:
         self.relay = msg
+        await self._emit(msg)
+
+    async def set_lol_shop(self, msg: Message) -> None:
+        self.lol_shop = msg
         await self._emit(msg)
 
     async def set_valorant_store(self, msg: Message | None) -> None:

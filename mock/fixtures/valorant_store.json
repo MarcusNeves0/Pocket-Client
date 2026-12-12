@@ -4,9 +4,88 @@
   "savedAt": "2026-12-11T09:00:00",
   "expiresInSec": 41230,
   "skins": [
-    { "uuid": "mock-1", "name": "Vandal Prime", "priceVP": 1775, "image": "" },
-    { "uuid": "mock-2", "name": "Phantom Oni", "priceVP": 1775, "image": "" },
-    { "uuid": "mock-3", "name": "Sheriff Reaver", "priceVP": 1775, "image": "" },
-    { "uuid": "mock-4", "name": "Faca Glitchpop", "priceVP": 3550, "image": "" }
-  ]
+    {
+      "uuid": "mock-1",
+      "name": "Vandal Prime",
+      "priceVP": 1775,
+      "image": ""
+    },
+    {
+      "uuid": "mock-2",
+      "name": "Phantom Oni",
+      "priceVP": 1775,
+      "image": ""
+    },
+    {
+      "uuid": "mock-3",
+      "name": "Sheriff Reaver",
+      "priceVP": 1775,
+      "image": ""
+    },
+    {
+      "uuid": "mock-4",
+      "name": "Faca Glitchpop",
+      "priceVP": 3550,
+      "image": ""
+    }
+  ],
+  "nightMarket": {
+    "expiresAt": 1798761600000,
+    "offers": [
+      {
+        "uuid": "mock-nm-1",
+        "name": "Vandal Glitchpop",
+        "image": "",
+        "basePrice": 2175,
+        "price": 1305,
+        "discount": 40,
+        "seen": true
+      },
+      {
+        "uuid": "mock-nm-2",
+        "name": "Ghost Reaver",
+        "image": "",
+        "basePrice": 1775,
+        "price": 1243,
+        "discount": 30,
+        "seen": false
+      },
+      {
+        "uuid": "mock-nm-3",
+        "name": "Spectre Oni",
+        "image": "",
+        "basePrice": 1775,
+        "price": 1154,
+        "discount": 35,
+        "seen": false
+      },
+      {
+        "uuid": "mock-nm-4",
+        "name": "Bulldog Prime",
+        "image": "",
+        "basePrice": 1775,
+        "price": 1331,
+        "discount": 25,
+        "seen": false
+      },
+      {
+        "uuid": "mock-nm-5",
+        "name": "Judge Ion",
+        "image": "",
+        "basePrice": 1775,
+        "price": 1065,
+        "discount": 40,
+        "seen": false
+      },
+      {
+        "uuid": "mock-nm-6",
+        "name": "Marshal Sovereign",
+        "image": "",
+        "basePrice": 1775,
+        "price": 1420,
+        "discount": 20,
+        "seen": false
+      }
+    ]
+  }
 }
