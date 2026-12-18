@@ -76,6 +76,9 @@ const S = {
 
 let ws = null;
 let retry = 0;
+let reconnectTimer = 0;
+let lastMessageAt = 0;   // qualquer coisa vinda do PC/nuvem (inclusive "pong")
+let pendingAction = "";  // "accept"/"decline" tocado sem conexão: vai assim que reconectar
 
 let pingTimer = 0;
 
@@ -88,29 +91,66 @@ function socketUrl() {
 
 function connect() {
   if (!S.paired) return;
-  ws = new WebSocket(socketUrl());
-  ws.onopen = () => {
+  clearTimeout(reconnectTimer);
+  const sock = new WebSocket(socketUrl());
+  ws = sock;
+  // Cada handler só age se esta ainda for a conexão atual (evita conexões duplicadas).
+  sock.onopen = () => {
+    if (sock !== ws) return sock.close();
     retry = 0;
+    lastMessageAt = Date.now();
     setConnected(true);
+    if (pendingAction) { sock.send(JSON.stringify({ type: pendingAction })); pendingAction = ""; }
     clearInterval(pingTimer);
     // Mantém a conexão viva (a nuvem responde "pong" sem gastar nada).
-    if (MODE === "cloud") pingTimer = setInterval(() => ws.readyState === WebSocket.OPEN && ws.send("ping"), 25000);
+    if (MODE === "cloud") pingTimer = setInterval(() => sock.readyState === WebSocket.OPEN && sock.send("ping"), 25000);
   };
-  ws.onmessage = (e) => {
+  sock.onmessage = (e) => {
+    if (sock !== ws) return;
+    lastMessageAt = Date.now();
     if (e.data === "pong") return;
     try { onMessage(JSON.parse(e.data)); } catch (err) { console.error(err); }
   };
-  ws.onclose = (e) => {
+  sock.onclose = (e) => {
+    if (sock !== ws) return;
     clearInterval(pingTimer);
     setConnected(false);
     if (e.code === 4401) {  // pareamento apagado (pelo PC) ou inválido: pede código de novo
       unpair("Este celular foi desconectado do PC. Digite um novo código.");
       return;
     }
-    setTimeout(connect, Math.min(10000, 500 * 2 ** retry++));
+    reconnectTimer = setTimeout(connect, Math.min(10000, 500 * 2 ** retry++));
   };
-  ws.onerror = () => ws.close();
+  sock.onerror = () => sock.close();
 }
+
+// Reconecta já (sem esperar o tempo de espera crescente).
+function reconnectNow() {
+  if (!S.paired) return;
+  if (ws && ws.readyState === WebSocket.CONNECTING) return;
+  const old = ws;
+  ws = null;  // a conexão antiga deixa de valer (os handlers dela param de agir)
+  if (old && old.readyState <= WebSocket.OPEN) old.close();
+  clearInterval(pingTimer);
+  retry = 0;
+  connect();
+}
+
+// Depois de o celular dormir, a conexão pode parecer aberta mas estar morta. Testa com um ping:
+// sem resposta em 2,5 s, derruba e reconecta (e o estado atual, com a partida, chega de novo).
+function checkConnection() {
+  if (!ws || ws.readyState !== WebSocket.OPEN) { reconnectNow(); return; }
+  const sentAt = Date.now();
+  ws.send(MODE === "cloud" ? "ping" : JSON.stringify({ type: "ping" }));
+  setTimeout(() => {
+    if (ws && ws.readyState === WebSocket.OPEN && lastMessageAt < sentAt) reconnectNow();
+  }, 2500);
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") checkConnection();
+});
+window.addEventListener("online", () => reconnectNow());
 
 function unpair(message = "") {
   pairing.clear();
@@ -148,7 +188,8 @@ async function submitCode(raw) {
 }
 
 function send(msg) {
-  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+  if (ws && ws.readyState === WebSocket.OPEN) { ws.send(JSON.stringify(msg)); return true; }
+  return false;
 }
 
 // O PC está alcançável? (local: socket aberto; nuvem: socket aberto E PC conectado à nuvem)
@@ -180,6 +221,7 @@ function onMessage(m) {
   switch (m.type) {
     case "status": S.status = m; break;
     case "phase":
+      if (m.phase !== S.phase) S.phaseAt = now;
       S.phase = m.phase;
       if (m.phase !== "Matchmaking") S.queue = null;
       if (m.phase !== "ReadyCheck") S.readyCheck = null;
@@ -411,7 +453,7 @@ function renderLolMain() {
 
   switch (S.phase) {
     case "Matchmaking": return renderQueue();
-    case "ReadyCheck": return hero("check", "Partida encontrada", "Responda rápido!", "Toque em aceitar na tela cheia.");
+    case "ReadyCheck": return hero("check", "Partida encontrada", "Responda rápido!", "Use o botão ACEITAR na tela cheia.");
     case "ChampSelect": return renderChampSelect();
     case "InProgress":
     case "Reconnect":
@@ -634,9 +676,16 @@ function renderNightMarket() {
 let lastReadyActive = false;
 let lastReadyResponse = "";
 
+// Ready check atual. Se só chegou a fase (o detalhe atrasou ou se perdeu na reconexão), o botão
+// aparece do mesmo jeito: o aceitar não depende desse detalhe.
+function currentReadyCheck() {
+  if (S.phase !== "ReadyCheck") return null;
+  return S.readyCheck || { state: "InProgress", response: "None", timer: READY_SECONDS, receivedAt: S.phaseAt || Date.now() };
+}
+
 function renderReadyCheck() {
-  const rc = S.readyCheck;
-  const active = pcOnline() && S.status.lol && S.phase === "ReadyCheck" && rc && rc.state === "InProgress";
+  const rc = currentReadyCheck();
+  const active = pcOnline() && S.status.lol && rc && rc.state === "InProgress";
   document.getElementById("ready").hidden = !active;
 
   if (active && !lastReadyActive && navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
@@ -656,10 +705,34 @@ function renderReadyCheck() {
   document.getElementById("decline").hidden = answered;
   status.textContent = rc.response === "Accepted" ? "Aceito! Aguardando os outros…"
     : rc.response === "Declined" ? "Partida recusada" : "";
+  if (answered) clearTimeout(answerTimer);
 }
 
-document.getElementById("accept").onclick = () => send({ type: "accept" });
-document.getElementById("decline").onclick = () => send({ type: "decline" });
+// Toque em ACEITAR/Recusar: manda na hora; sem conexão, guarda e manda ao reconectar.
+// Se o PC não confirmar em 3 s, avisa para tocar de novo e testa a conexão.
+let answerTimer = 0;
+function answer(action) {
+  const status = document.getElementById("ready-status");
+  if (!send({ type: action })) {
+    pendingAction = action;
+    status.textContent = "Reconectando ao PC…";
+    reconnectNow();
+  } else {
+    status.textContent = action === "accept" ? "Aceitando…" : "Recusando…";
+  }
+  if (navigator.vibrate) navigator.vibrate(30);
+  clearTimeout(answerTimer);
+  answerTimer = setTimeout(() => {
+    const rc = currentReadyCheck();
+    if (rc && rc.response === "None") {
+      status.textContent = "O PC ainda não confirmou. Toque de novo.";
+      checkConnection();
+    }
+  }, 3000);
+}
+
+document.getElementById("accept").onclick = () => answer("accept");
+document.getElementById("decline").onclick = () => answer("decline");
 
 // ---------------------------------------------------------------- contadores locais
 
@@ -703,8 +776,9 @@ function tick() {
   const ys = lolShop();
   if (ys?.endsAt) text("ys", daysLeft(ys.endsAt));
 
-  if (S.readyCheck) {
-    const left = Math.max(0, S.readyCheck.timer - elapsed(S.readyCheck));
+  const rcNow = currentReadyCheck();
+  if (rcNow) {
+    const left = Math.max(0, rcNow.timer - elapsed(rcNow));
     const t = document.getElementById("ready-timer");
     if (t) t.textContent = Math.ceil(left);
     document.getElementById("ready-ring").setAttribute("stroke-dashoffset", String(READY_RING * (1 - left / READY_SECONDS)));

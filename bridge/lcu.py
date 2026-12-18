@@ -260,7 +260,22 @@ class LcuClient:
 
     # -- ações permitidas pelo protocolo (nada além disso) ------------------
     async def accept(self) -> None:
-        await self.request("POST", "/lol-matchmaking/v1/ready-check/accept")
+        await self._answer("accept")
 
     async def decline(self) -> None:
-        await self.request("POST", "/lol-matchmaking/v1/ready-check/decline")
+        await self._answer("decline")
+
+    async def _answer(self, action: str) -> None:
+        """Responde a partida encontrada. Registra o resultado (ajuda a diagnosticar)."""
+        if not (self._session and self._creds):
+            log.warning("Celular pediu '%s', mas o LoL não está conectado", action)
+            return
+        url = self._creds.base_url + f"/lol-matchmaking/v1/ready-check/{action}"
+        try:
+            async with self._session.post(url) as resp:
+                if resp.status < 300:
+                    log.info("Partida: %s pelo celular (ok)", "aceita" if action == "accept" else "recusada")
+                else:
+                    log.warning("Partida: '%s' recusado pelo LoL (HTTP %s)", action, resp.status)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            log.warning("Partida: falha ao enviar '%s' ao LoL: %s", action, exc)
